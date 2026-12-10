@@ -112,6 +112,11 @@ export const videosAPI = {
     const res = await apiClient.delete(`/api/videos/comments/${commentId}`);
     return res.data as { status: string; data: { deleted: boolean } };
   },
+  // Report a comment → files a report against its author (App Store Guideline 1.2).
+  reportComment: async (commentId: string, reason: ReportReason, note?: string) => {
+    const res = await apiClient.post(`/api/videos/comments/${commentId}/report`, { reason, note });
+    return res.data as { status: string; data: { reported: boolean } };
+  },
 
   // ── report / block ─────────────────────────────────────────────────────
   report: async (videoId: string, reason: ReportReason, note?: string) => {

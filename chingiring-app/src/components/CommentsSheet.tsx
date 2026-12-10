@@ -3,12 +3,14 @@ import {
   Modal, View, Text, StyleSheet, FlatList, TextInput, Pressable, Image,
   ActivityIndicator, KeyboardAvoidingView, Platform,
 } from 'react-native';
-import { X, Trash2, Send, MessageCircle } from 'lucide-react-native';
+import { X, Trash2, Send, MessageCircle, MoreVertical } from 'lucide-react-native';
 import { Colors, Fonts } from '../constants/theme';
-import { FeedVideo, VideoComment } from '../api/videos';
+import { FeedVideo, VideoComment, videosAPI, type ReportReason } from '../api/videos';
 import { useComments } from '../hooks/useComments';
 import { useAuthStore } from '../store';
 import { confirmAsync } from '../utils/dialog';
+import { UserMoreSheet } from './UserMoreSheet';
+import { useQueryClient } from '@tanstack/react-query';
 
 interface Props {
   visible: boolean;
@@ -33,6 +35,9 @@ export const CommentsSheet: React.FC<Props> = ({ visible, video, onClose, inline
   const me = useAuthStore((s) => s.user);
   const isAdmin = me?.role === 'admin';
   const [text, setText] = useState('');
+  // Report / block the author of someone else's comment (App Store Guideline 1.2).
+  const [moreComment, setMoreComment] = useState<VideoComment | null>(null);
+  const queryClient = useQueryClient();
 
   const { comments, add, remove, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useComments(video?._id ?? null);
   const count = hasNextPage ? (video?.stats?.comments ?? comments.length) : comments.length;
@@ -64,6 +69,11 @@ export const CommentsSheet: React.FC<Props> = ({ visible, video, onClose, inline
           <Text style={s.meta}><Text style={s.name}>{name}</Text>  {timeAgo(item.createdAt)}</Text>
           <Text style={s.text}>{item.text}</Text>
         </View>
+        {!!me?.id && !item.mine && !!item.user?._id && (
+          <Pressable onPress={() => setMoreComment(item)} hitSlop={8} style={s.del} accessibilityLabel="Report or block">
+            <MoreVertical size={16} color="#94a3b8" />
+          </Pressable>
+        )}
         {canDelete(item) && (
           <Pressable onPress={() => onDelete(item)} hitSlop={8} style={s.del}>
             <Trash2 size={15} color="#94a3b8" />
@@ -117,6 +127,16 @@ export const CommentsSheet: React.FC<Props> = ({ visible, video, onClose, inline
           <Send size={18} color="#fff" />
         </Pressable>
       </View>
+
+      <UserMoreSheet
+        visible={!!moreComment}
+        subjectLabel={moreComment?.user?.name || 'this user'}
+        kind="user"
+        onClose={() => setMoreComment(null)}
+        onReport={async (reason: ReportReason, note?: string) => { if (moreComment) await videosAPI.reportComment(moreComment._id, reason, note); }}
+        onBlock={async () => { if (moreComment?.user?._id) await videosAPI.block(moreComment.user._id); }}
+        onBlocked={() => { queryClient.invalidateQueries({ queryKey: ['videoComments', video?._id] }); }}
+      />
     </>
   );
 

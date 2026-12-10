@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  ChevronLeft, BadgeCheck, Star, MapPin, Clock, Phone, Share2, Navigation, UserPlus, UserCheck, Globe, MessageCircle,
+  ChevronLeft, BadgeCheck, Star, MapPin, Clock, Phone, Share2, Navigation, UserPlus, UserCheck, Globe, MessageCircle, MoreVertical,
 } from 'lucide-react-native';
 import { Colors, Fonts } from '../../constants/theme';
 import { storesAPI, type Store } from '../../api/stores';
@@ -24,6 +24,9 @@ import { useAuthStore } from '../../store';
 import { useAuthGate } from '../../context/AuthGateContext';
 import { useFollow } from '../../hooks/useFollow';
 import { getOrCreateConversation } from '../../api/chat';
+import { videosAPI } from '../../api/videos';
+import { profileAPI } from '../../api/profile';
+import { UserMoreSheet } from '../../components/UserMoreSheet';
 import { getCategoryColor } from '../../constants/categories';
 
 // Deal gradient — matches the approved mockup (deep indigo → periwinkle).
@@ -66,6 +69,8 @@ export const StoreDetailScreen: React.FC = () => {
   const { requireAuth } = useAuthGate();
   const [shareOpen, setShareOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  // Report / block the store owner (App Store Guideline 1.2).
+  const [moreOpen, setMoreOpen] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
   const { follow, unfollow, isFollowing } = useFollow();
 
@@ -236,6 +241,17 @@ export const StoreDetailScreen: React.FC = () => {
           >
             <ChevronLeft size={22} color="#fff" />
           </Pressable>
+          {user?.id && !isOwnStore && user?.role !== 'admin' && (store as any)?.ownerId ? (
+            <Pressable
+              onPress={() => setMoreOpen(true)}
+              hitSlop={10}
+              style={[styles.moreFab, { top: insets.top + 10 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Report or block this store"
+            >
+              <MoreVertical size={20} color="#fff" />
+            </Pressable>
+          ) : null}
 
           <View style={styles.heroBottom}>
             {store.logoUrl ? (
@@ -516,6 +532,15 @@ export const StoreDetailScreen: React.FC = () => {
           } catch { /* cap/offline — no credit */ }
         }}
       />
+
+      <UserMoreSheet
+        visible={moreOpen}
+        subjectLabel={store.name}
+        kind="store"
+        onClose={() => setMoreOpen(false)}
+        onReport={async (reason, note) => { await profileAPI.reportUser((store as any).ownerId, reason, note, 'profile'); }}
+        onBlock={async () => { await videosAPI.block((store as any).ownerId); }}
+      />
     </View>
   );
 };
@@ -528,6 +553,10 @@ const styles = StyleSheet.create({
   hero: { width: '100%', justifyContent: 'flex-end', overflow: 'hidden' },
   backFab: {
     position: 'absolute', left: 14, width: 38, height: 38, borderRadius: 19,
+    backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center',
+  },
+  moreFab: {
+    position: 'absolute', right: 14, width: 38, height: 38, borderRadius: 19,
     backgroundColor: 'rgba(0,0,0,0.35)', alignItems: 'center', justifyContent: 'center',
   },
   heroBottom: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 20 },

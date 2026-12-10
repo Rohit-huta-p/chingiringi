@@ -54,6 +54,19 @@ export const profileAPI = {
     const response = await apiClient.post('/api/profile/email/verify', { otp });
     return response.data;
   },
+
+  // Report another user (abusive chat, bad store conduct). App Store Guideline 1.2.
+  // `context` records where it was filed, for the moderator. Throws on failure.
+  reportUser: async (
+    userId: string,
+    reason: string,
+    note?: string,
+    context: 'chat' | 'profile' | 'comment' | 'livechat' = 'profile',
+    evidence?: { text?: string; streamId?: string },
+  ) => {
+    const response = await apiClient.post(`/api/profile/${userId}/report`, { reason, note, context, evidence });
+    return response.data;
+  },
 };
 
 export const addressAPI = {

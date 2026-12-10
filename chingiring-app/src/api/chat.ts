@@ -176,3 +176,24 @@ export async function getUnreadTotal(): Promise<number> {
     return 0;
   }
 }
+
+// ── Moderation (App Store Guideline 1.2) ──────────────────────────────────────
+
+/**
+ * POST /api/chat/conversations/:id/report — report the OTHER party in a thread.
+ * The backend resolves who that is from the conversation, so the client needn't
+ * know their user id. Throws on failure so the sheet can surface it.
+ */
+export async function reportConversation(conversationId: string, reason: string, note?: string): Promise<void> {
+  await apiClient.post(`/api/chat/conversations/${conversationId}/report`, { reason, note });
+}
+
+/** POST /api/chat/conversations/:id/block — block the other party (both-way message refusal). */
+export async function blockConversation(conversationId: string): Promise<void> {
+  await apiClient.post(`/api/chat/conversations/${conversationId}/block`);
+}
+
+/** DELETE /api/chat/conversations/:id/block — unblock the other party. */
+export async function unblockConversation(conversationId: string): Promise<void> {
+  await apiClient.delete(`/api/chat/conversations/${conversationId}/block`);
+}
