@@ -103,15 +103,25 @@ export const useAuthStore = create<AuthState>((set) => ({
           set({ isReady: true });
         }
       }
-    } catch {
+    } catch (err: any) {
       // Network/auth error:
       // - On web: no cookies → not authenticated
-      // - On native: if cached user already set above, keep it; otherwise unauthenticated
+      // - On native: a 401/403 means the stored token is genuinely invalid — and
+      //   a failed refresh makes the interceptor clear it (see client.ts). Either
+      //   signal → finalize logged-out, so protected actions (Follow, Chat, …)
+      //   prompt a fresh sign-in instead of firing with no credentials and
+      //   hitting "no token attached to cookies". A transient network error
+      //   (no response) with the token still present → keep the cached session
+      //   (offline-first).
       if (!isNative) {
         set({ isAuthenticated: false, user: null, isReady: true });
       } else {
-        // If hydrate #1 didn't set authenticated (no token), finalize as logged-out
-        set((state) => state.isAuthenticated ? { isReady: true } : { isAuthenticated: false, user: null, isReady: true });
+        const status = err?.status ?? err?.response?.status;
+        const authFailed = status === 401 || status === 403;
+        const stillHasToken = await hasStoredAccessToken().catch(() => false);
+        set((state) => (state.isAuthenticated && stillHasToken && !authFailed)
+          ? { isReady: true }
+          : { isAuthenticated: false, user: null, isReady: true });
       }
     }
   },
