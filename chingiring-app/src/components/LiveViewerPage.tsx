@@ -63,6 +63,10 @@ import { getOrCreateConversation, type ChatProduct } from '../api/chat';
 import { ChatSheet } from '../screens/Messages/ChatSheet';
 import VideoLayer from './VideoLayer';
 import { LiveMoreSheet } from './LiveMoreSheet';
+import { UserMoreSheet } from './UserMoreSheet';
+import { videosAPI } from '../api/videos';
+import { profileAPI } from '../api/profile';
+import { notify } from '../utils/dialog';
 import { useAuthStore } from '../store';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -141,11 +145,11 @@ const FloatingHeartsLayer: React.FC<{ hearts: HeartItem[]; onDone: (id: string) 
 
 // ─── Chat feed row ─────────────────────────────────────────────────────────
 
-const ChatRow: React.FC<{ item: LiveChatMsg }> = ({ item }) => {
+const ChatRow: React.FC<{ item: LiveChatMsg; onLongPress?: (m: LiveChatMsg) => void }> = ({ item, onLongPress }) => {
   const name = item.user?.name ?? 'Guest';
   const initial = name[0]?.toUpperCase() ?? '?';
   return (
-    <View style={styles.chatRow}>
+    <Pressable style={styles.chatRow} onLongPress={() => onLongPress?.(item)} delayLongPress={300} disabled={!onLongPress}>
       {item.user?.avatarUrl ? (
         <Image source={{ uri: item.user.avatarUrl }} style={styles.chatAvatar} />
       ) : (
@@ -163,7 +167,7 @@ const ChatRow: React.FC<{ item: LiveChatMsg }> = ({ item }) => {
           {item.text}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 };
 
@@ -433,6 +437,9 @@ export const LiveViewerPage: React.FC<LiveViewerPageProps> = ({ stream, isActive
   const [streamDetail, setStreamDetail] = useState<StreamDetail | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  // Per-viewer live-chat moderation: report/block a sender, hide blocked senders.
+  const [chatSubject, setChatSubject] = useState<LiveChatMsg | null>(null);
+  const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set());
   const [pinned, setPinned] = useState<PinnedMsg | null>(null);
   const [spotlightId, setSpotlightId] = useState<string | null>(null);
   const [kbHeight, setKbHeight] = useState(0);
@@ -445,6 +452,16 @@ export const LiveViewerPage: React.FC<LiveViewerPageProps> = ({ stream, isActive
 
   const { follow, unfollow, isFollowing } = useFollow();
   const { requireAuth } = useAuthGate();
+
+  // Seed the viewer's block list so blocked senders are hidden from live chat.
+  useEffect(() => {
+    if (!myId) { setBlockedIds(new Set()); return; }
+    let on = true;
+    videosAPI.listBlocks()
+      .then((r) => { if (on) setBlockedIds(new Set((r?.data?.blocks ?? []).map((b: any) => b?.blockedUser?._id).filter(Boolean))); })
+      .catch(() => {});
+    return () => { on = false; };
+  }, [myId]);
 
   // ── Keyboard avoidance (iOS; active page only) ───────────────────────────
   useEffect(() => {
@@ -508,9 +525,13 @@ export const LiveViewerPage: React.FC<LiveViewerPageProps> = ({ stream, isActive
   // ── Socket.io — only the active page joins (null suspends the hook) ──────
   const { sendHeart, sendChat } = useSocket({
     streamId: isActive ? (streamId ?? null) : null,
+    // Reconnect with a fresh token when the viewer signs in mid-stream, so their
+    // first post goes out authenticated (guests can watch but not post).
+    identityKey: myId ?? null,
     onViewerCount: setViewerCount,
     onHeartBurst: addHearts,
     onNewChat: (msg) => setMessages((prev) => [...prev.slice(-49), msg]),
+    onChatError: () => notify('Message not sent', 'Please try again.'),
     onStreamEnded: () => setStreamEnded(true),
     onProductsUpdated: (next) =>
       setStreamDetail((prev) => (prev ? { ...prev, products: next } : prev)),
@@ -527,9 +548,19 @@ export const LiveViewerPage: React.FC<LiveViewerPageProps> = ({ stream, isActive
   const submitChat = useCallback(() => {
     const t = chatText.trim();
     if (!t) return;
-    sendChat(t);
-    setChatText('');
-  }, [chatText, sendChat]);
+    // Posting requires sign-in so every message has a reportable/blockable sender.
+    requireAuth(() => {
+      sendChat(t);
+      setChatText('');
+    }, { title: 'Sign in to chat', subtitle: 'Join the conversation during the live.', icon: 'default' });
+  }, [chatText, sendChat, requireAuth]);
+
+  const handleChatLongPress = useCallback((m: LiveChatMsg) => {
+    if (!m.userId || m.userId === myId) return; // can't moderate guests or yourself
+    requireAuth(() => setChatSubject(m), {
+      title: 'Sign in to report', subtitle: 'Sign in to report or block someone.', icon: 'default',
+    });
+  }, [myId, requireAuth]);
 
   const handleStorePress = useCallback(() => {
     if (!resolvedStoreId) return;
@@ -737,9 +768,9 @@ export const LiveViewerPage: React.FC<LiveViewerPageProps> = ({ stream, isActive
             ) : null}
 
             <FlatList
-              data={messages.slice(-5).reverse()}
+              data={messages.filter((m) => !m.userId || !blockedIds.has(m.userId)).slice(-5).reverse()}
               keyExtractor={(m) => m.id}
-              renderItem={({ item }) => <ChatRow item={item} />}
+              renderItem={({ item }) => <ChatRow item={item} onLongPress={handleChatLongPress} />}
               inverted
               scrollEnabled={false}
               style={styles.chatList}
@@ -814,6 +845,19 @@ export const LiveViewerPage: React.FC<LiveViewerPageProps> = ({ stream, isActive
             queryClient.invalidateQueries({ queryKey: ['streams', 'active'] });
             onExit();
           }}
+        />
+      )}
+
+      {/* ── Report / block a chat sender (long-press a message) ── */}
+      {isActive && (
+        <UserMoreSheet
+          visible={!!chatSubject}
+          subjectLabel={chatSubject?.user?.name || 'this viewer'}
+          kind="user"
+          onClose={() => setChatSubject(null)}
+          onReport={async (reason, note) => { if (chatSubject?.userId) await profileAPI.reportUser(chatSubject.userId, reason, note, 'livechat', { text: chatSubject.text, streamId }); }}
+          onBlock={async () => { if (chatSubject?.userId) await videosAPI.block(chatSubject.userId); }}
+          onBlocked={() => { const id = chatSubject?.userId; if (id) setBlockedIds((prev) => new Set(prev).add(id)); }}
         />
       )}
 

@@ -3,7 +3,7 @@ import {
   createUploadUrl, createVideo, getFeed, getVideo, getStoreVideos,
   trackView, toggleLike, toggleSave, trackShare,
   addComment, listComments, deleteComment,
-  reportVideo, blockCreator, unblockCreator, listBlocks, adminReportDetail, dismissReports,
+  reportVideo, reportComment, blockCreator, unblockCreator, listBlocks, adminReportDetail, dismissReports,
   listPending, listAll, getMine, moderateVideo, updateVideo, deleteVideo,
 } from './videoController.js';
 import rateLimit from 'express-rate-limit';
@@ -76,6 +76,7 @@ router.post('/:id/save', protect, toggleSave);
 router.get('/:id/comments', optionalProtect, listComments);
 router.post('/:id/comments', protect, commentLimiter, addComment);
 router.delete('/comments/:commentId', protect, deleteComment);
+router.post('/comments/:commentId/report', protect, reportLimiter, reportComment);
 
 // reporting
 router.post('/:id/reports', protect, reportLimiter, reportVideo);

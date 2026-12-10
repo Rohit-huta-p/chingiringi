@@ -4,6 +4,11 @@ import { deleteUserAndData } from './accountDeletion.js';
 import { generateAndStoreOTP, verifyUserOTP } from '../auth/authService.js';
 import { sendMail, isEmailConfigured } from '../../services/email.js';
 import { AUTH_COOKIE_OPTS } from '../../utils/generateToken.js';
+import UserReport from './userReportModel.js';
+import { fileUserReport } from './moderationService.js';
+
+// Report reasons accepted from clients — mirrors videoReportModel's enum.
+const REPORT_REASONS = ['spam', 'inappropriate', 'violence', 'hate', 'misleading', 'copyright', 'other'];
 
 // @desc    Set role for the authenticated user (buyer | seller only)
 // @route   PATCH /api/profile/role
@@ -24,6 +29,61 @@ export const updateRole = async (req, res) => {
   ).select('-passwordHash -refreshTokens');
 
   res.status(200).json({ status: 'success', data: { user } });
+};
+
+// @desc    Report another user (abusive messages, bad store conduct, etc.)
+// @route   POST /api/profile/:userId/report
+// @access  Private
+// App Store Guideline 1.2: a report mechanism for user-generated content.
+export const reportUser = async (req, res) => {
+  const reportedUser = req.params.userId;
+  if (String(reportedUser) === String(req.user._id)) {
+    res.status(400);
+    throw new Error("You can't report yourself");
+  }
+  const reason = String(req.body?.reason || '').trim();
+  if (!REPORT_REASONS.includes(reason)) {
+    res.status(400);
+    throw new Error('Pick a valid reason');
+  }
+  const note = String(req.body?.note || '').trim().slice(0, 300);
+  const ALLOWED_CTX = ['chat', 'profile', 'comment', 'livechat'];
+  const context = ALLOWED_CTX.includes(req.body?.context) ? req.body.context : 'profile';
+  // Optional content snapshot (e.g. the reported live-chat message) so a moderator
+  // has something to act on — live-chat text isn't persisted anywhere else.
+  const ev = req.body?.evidence;
+  const evidence = ev && typeof ev === 'object'
+    ? { kind: context, text: String(ev.text || '').slice(0, 600), ...(ev.streamId ? { streamId: String(ev.streamId) } : {}) }
+    : undefined;
+  await fileUserReport({ reporter: req.user._id, reportedUser, reason, note, context, evidence });
+  res.status(200).json({ status: 'success', data: { reported: true } });
+};
+
+// @desc    Admin: list user reports (newest first), optionally filtered by status
+// @route   GET /api/profile/admin/reports?status=open
+// @access  Private/Admin
+export const listUserReports = async (req, res) => {
+  if (req.user?.role !== 'admin') { res.status(403); throw new Error('Admins only'); }
+  const status = ['open', 'reviewed', 'dismissed'].includes(req.query.status) ? req.query.status : undefined;
+  const reports = await UserReport.find(status ? { status } : {})
+    .populate('reportedUser', 'name email phone role avatarUrl')
+    .populate('reporter', 'name email')
+    .sort({ _id: -1 })
+    .limit(200)
+    .lean();
+  res.status(200).json({ status: 'success', data: { reports } });
+};
+
+// @desc    Admin: resolve a user report (mark reviewed / dismissed)
+// @route   PATCH /api/profile/admin/reports/:reportId
+// @access  Private/Admin
+export const resolveUserReport = async (req, res) => {
+  if (req.user?.role !== 'admin') { res.status(403); throw new Error('Admins only'); }
+  const next = ['reviewed', 'dismissed'].includes(req.body?.status) ? req.body.status : null;
+  if (!next) { res.status(400); throw new Error("status must be 'reviewed' or 'dismissed'"); }
+  const report = await UserReport.findByIdAndUpdate(req.params.reportId, { status: next }, { new: true });
+  if (!report) { res.status(404); throw new Error('Report not found'); }
+  res.status(200).json({ status: 'success', data: { report } });
 };
 
 // @desc    Update user profile
