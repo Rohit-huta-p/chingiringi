@@ -19,7 +19,7 @@
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true,
+      "supportsTablet": false,
       "bundleIdentifier": "com.chingiringi.app",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -69,7 +69,18 @@
           }
         }
       ],
-      "@react-native-google-signin/google-signin"
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Chingiringi uses your location to show nearby stores and sellers going live.",
+          "locationAlwaysAndWhenInUsePermission": "Chingiringi uses your location to show nearby stores and sellers going live.",
+          "locationAlwaysPermission": "Chingiringi uses your location to show nearby stores and sellers going live.",
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false
+        }
+      ],
+      "@react-native-google-signin/google-signin",
+      "./plugins/withIosBuildFixes"
     ],
     "extra": {
       "eas": {

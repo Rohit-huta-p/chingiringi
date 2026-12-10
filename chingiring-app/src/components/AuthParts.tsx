@@ -8,6 +8,7 @@ import { ArrowRight, Eye, EyeOff, Phone, MailOpen, CheckCircle2, Gift } from 'lu
 import { Colors, Fonts } from '../constants/theme';
 import { LegalModal, type LegalType } from './LegalModal';
 import { openMailInbox } from '../lib/openMail';
+import { googleConfigured } from '../hooks/useGoogleSignIn';
 
 // Building blocks shared by every auth screen and both auth layouts: the phone
 // hero-band scaffold (MobileAuthScaffold) and the desktop full-page split
@@ -290,43 +291,52 @@ const GoogleMark = () => (
 
 export const AuthAltOptions = ({ isLogin, onGoogle, googleLoading, onPhone, phoneLoading }: {
   isLogin: boolean; onGoogle?: () => void; googleLoading?: boolean; onPhone?: () => void; phoneLoading?: boolean;
-}) => (
-  <>
-    <View style={s.orRow}><View style={s.orLine} /><Text style={s.orTxt}>OR</Text><View style={s.orLine} /></View>
+}) => {
+  // Google is shown only where it's usable. On iOS it's hidden (no iOS OAuth client
+  // is wired, and offering it would trigger App Store Guideline 4.8) — see
+  // useGoogleSignIn. iOS falls back to email + phone OTP.
+  const showGoogle = googleConfigured && !!onGoogle;
+  if (!showGoogle && !onPhone) return null;
+  return (
+    <>
+      <View style={s.orRow}><View style={s.orLine} /><Text style={s.orTxt}>OR</Text><View style={s.orLine} /></View>
 
-    <TouchableOpacity
-      style={[s.alt, googleLoading && s.dim]}
-      onPress={onGoogle}
-      disabled={googleLoading}
-      activeOpacity={0.9}
-      accessibilityRole="button"
-    >
-      {googleLoading ? <ActivityIndicator color={Colors.primary} /> : (
-        <>
-          <GoogleMark />
-          <Text style={s.altTxt}>{isLogin ? 'Continue with Google' : 'Sign up with Google'}</Text>
-        </>
+      {showGoogle && (
+        <TouchableOpacity
+          style={[s.alt, googleLoading && s.dim]}
+          onPress={onGoogle}
+          disabled={googleLoading}
+          activeOpacity={0.9}
+          accessibilityRole="button"
+        >
+          {googleLoading ? <ActivityIndicator color={Colors.primary} /> : (
+            <>
+              <GoogleMark />
+              <Text style={s.altTxt}>{isLogin ? 'Continue with Google' : 'Sign up with Google'}</Text>
+            </>
+          )}
+        </TouchableOpacity>
       )}
-    </TouchableOpacity>
 
-    {onPhone && (
-      <TouchableOpacity
-        style={[s.alt, s.altSpaced, phoneLoading && s.dim]}
-        onPress={onPhone}
-        disabled={phoneLoading}
-        activeOpacity={0.9}
-        accessibilityRole="button"
-      >
-        {phoneLoading ? <ActivityIndicator color={Colors.primary} /> : (
-          <>
-            <Phone size={17} color="#26313f" strokeWidth={2.2} />
-            <Text style={s.altTxt}>{isLogin ? 'Continue with phone' : 'Sign up with phone'}</Text>
-          </>
-        )}
-      </TouchableOpacity>
-    )}
-  </>
-);
+      {onPhone && (
+        <TouchableOpacity
+          style={[s.alt, showGoogle && s.altSpaced, phoneLoading && s.dim]}
+          onPress={onPhone}
+          disabled={phoneLoading}
+          activeOpacity={0.9}
+          accessibilityRole="button"
+        >
+          {phoneLoading ? <ActivityIndicator color={Colors.primary} /> : (
+            <>
+              <Phone size={17} color="#26313f" strokeWidth={2.2} />
+              <Text style={s.altTxt}>{isLogin ? 'Continue with phone' : 'Sign up with phone'}</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      )}
+    </>
+  );
+};
 
 const s = StyleSheet.create({
   markTile: { backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', shadowColor: '#0b1020', shadowOpacity: 0.18, shadowOffset: { width: 0, height: 4 }, shadowRadius: 10, elevation: 4 },
