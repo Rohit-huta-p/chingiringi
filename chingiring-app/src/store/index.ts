@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { authAPI } from '../api/auth';
 import { referralsAPI } from '../api/referrals';
-import { clearTokens, getCachedUser, setCachedUser, hasStoredAccessToken, isNative, setStoredReferralCode } from '../api/client';
+import { clearTokens, getCachedUser, setCachedUser, hasStoredAccessToken, isNative, setStoredReferralCode, setOnForcedSignOut } from '../api/client';
 import { unregisterForPush } from '../lib/push';
 import { navigationRef } from '../lib/navigationRef';
 import type { NotificationPrefs } from '../api/notifications';
@@ -148,3 +148,12 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 }));
+
+// Mid-session hardening: when the API client force-clears tokens after a
+// rejected refresh, mirror it in auth state so the app drops to logged-out
+// immediately (the next protected action then prompts a fresh sign-in instead
+// of 401ing with no credentials). Registered at module load, before any
+// request can trigger it. Pairs with hydrate's boot-time logged-out finalize.
+setOnForcedSignOut(() => {
+  useAuthStore.setState({ isAuthenticated: false, user: null, showWelcome: false, viewAsBuyer: false });
+});

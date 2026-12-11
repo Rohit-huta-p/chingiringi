@@ -118,6 +118,16 @@ export async function hasStoredAccessToken(): Promise<boolean> {
   return !!t;
 }
 
+// Forced sign-out hook. When a mid-session token refresh is rejected we clear
+// the stored tokens; this lets the app also drop its in-memory auth state at
+// that moment, so the UI doesn't linger "signed in" with no credentials (every
+// protected call would otherwise 401 until the next relaunch). Registered by
+// the auth store and kept as a nullable callback to avoid a client↔store cycle.
+let onForcedSignOut: (() => void) | null = null;
+export function setOnForcedSignOut(fn: (() => void) | null): void {
+  onForcedSignOut = fn;
+}
+
 export const apiClient = axios.create({
   baseURL,
   timeout: 30000,
@@ -176,11 +186,25 @@ apiClient.interceptors.response.use(
           // cookie-based auth.
           await axios.post(`${baseURL}/auth/refresh`, {}, { withCredentials: true });
         } else {
+          // Native with no refresh token → the session can't be recovered.
+          // Clear and drop to logged-out so protected actions prompt a fresh
+          // sign-in instead of repeatedly 401ing with no credentials.
+          await clearTokens();
+          onForcedSignOut?.();
           return Promise.reject(error);
         }
         return apiClient(originalRequest);
-      } catch (refreshError) {
-        await clearTokens();
+      } catch (refreshError: any) {
+        // Only force sign-out when the refresh was genuinely REJECTED (invalid/
+        // expired refresh token → 401/403). On a transient network error the
+        // refresh call has no response — keep the session and let the caller
+        // retry, so a blip doesn't log the user out (mirrors hydrate's
+        // offline-first behavior).
+        const status = refreshError?.response?.status;
+        if (status === 401 || status === 403) {
+          await clearTokens();
+          onForcedSignOut?.();
+        }
         return Promise.reject(refreshError);
       }
     }
