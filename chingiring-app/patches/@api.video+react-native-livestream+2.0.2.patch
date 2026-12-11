@@ -63,6 +63,88 @@ index 6cf2bbd..f8f4a2a 100644
    private val requestId: Int,
    private val result: Boolean,
    private val error: String? = null
+diff --git a/node_modules/@api.video/react-native-livestream/ios/RNLiveStreamViewManager.swift b/node_modules/@api.video/react-native-livestream/ios/RNLiveStreamViewManager.swift
+index a4f7451..b27049d 100644
+--- a/node_modules/@api.video/react-native-livestream/ios/RNLiveStreamViewManager.swift
++++ b/node_modules/@api.video/react-native-livestream/ios/RNLiveStreamViewManager.swift
+@@ -4,34 +4,70 @@ import Foundation
+ 
+ @objc(RNLiveStreamViewManager)
+ class RNLiveStreamViewManager: RCTViewManager {
++    // Imperative commands (startStreaming / stopStreaming / zoom) resolve their
++    // target view by reactTag. Under React Native's New Architecture (bridgeless),
++    // the `viewRegistry` dictionary handed to `addUIBlock` is backed by an
++    // RCTComposedViewRegistry that bridges to an EMPTY Swift dictionary, so
++    // `viewRegistry![reactTag]` was nil and the original force-unwrap aborted the
++    // whole app the moment "GO LIVE" was tapped. We now resolve the view
++    // defensively — registry, then the UIManager's own `viewForReactTag:` (the
++    // lookup RN itself documents for this case), then a stored reference — and we
++    // never force-unwrap. This app shows a single broadcaster at a time, so one
++    // fallback reference is sufficient.
++    private static weak var lastCreatedView: RNLiveStreamViewImpl?
++
+     override static func requiresMainQueueSetup() -> Bool {
+         return true
+     }
+ 
+     override func view() -> (RNLiveStreamViewImpl) {
+-        return RNLiveStreamViewImpl()
++        let view = RNLiveStreamViewImpl()
++        RNLiveStreamViewManager.lastCreatedView = view
++        return view
++    }
++
++    /// Find the live-stream view for `reactTag` without ever force-unwrapping.
++    /// Works in both the legacy and the New Architecture (bridgeless) interop paths.
++    private static func resolveView(_ reactTag: NSNumber,
++                                    _ uiManager: RCTUIManager?,
++                                    _ viewRegistry: [NSNumber: UIView]?) -> RNLiveStreamViewImpl? {
++        if let view = viewRegistry?[reactTag] as? RNLiveStreamViewImpl {
++            return view
++        }
++        // Bridgeless: the composed registry bridges to an empty Swift dict, so ask
++        // the UIManager directly — it knows the Fabric interop-hosted paper view.
++        if let view = uiManager?.view(forReactTag: reactTag) as? RNLiveStreamViewImpl {
++            NSLog("[RNLiveStream] resolved view via uiManager.viewForReactTag for tag %@", reactTag)
++            return view
++        }
++        if let view = lastCreatedView {
++            NSLog("[RNLiveStream] resolved view via lastCreatedView fallback for tag %@", reactTag)
++            return view
++        }
++        NSLog("[RNLiveStream] could not resolve RNLiveStreamViewImpl for tag %@ — command dropped", reactTag)
++        return nil
+     }
+ 
+     @objc(startStreaming:withRequestId:withStreamKey:withUrl:)
+     func startStreaming(_ reactTag: NSNumber, withRequestId requestId: NSNumber, streamKey: String, url: String?) {
+-        bridge!.uiManager.addUIBlock { (_: RCTUIManager?, viewRegistry: [NSNumber: UIView]?) in
+-            let view: RNLiveStreamViewImpl = (viewRegistry![reactTag] as? RNLiveStreamViewImpl)!
++        bridge?.uiManager.addUIBlock { (uiManager: RCTUIManager?, viewRegistry: [NSNumber: UIView]?) in
++            guard let view = RNLiveStreamViewManager.resolveView(reactTag, uiManager, viewRegistry) else { return }
+             view.startStreaming(requestId: Int(truncating: requestId), streamKey: streamKey, url: url)
+         }
+     }
+ 
+     @objc(stopStreaming:)
+     func stopStreaming(_ reactTag: NSNumber) {
+-        bridge!.uiManager.addUIBlock { (_: RCTUIManager?, viewRegistry: [NSNumber: UIView]?) in
+-            let view: RNLiveStreamViewImpl = (viewRegistry![reactTag] as? RNLiveStreamViewImpl)!
++        bridge?.uiManager.addUIBlock { (uiManager: RCTUIManager?, viewRegistry: [NSNumber: UIView]?) in
++            guard let view = RNLiveStreamViewManager.resolveView(reactTag, uiManager, viewRegistry) else { return }
+             view.stopStreaming()
+         }
+     }
+ 
+     @objc(setZoomRatioCommand:withZoomRatio:)
+     func setZoomRatioCommand(_ reactTag: NSNumber, zoomRatio: NSNumber) {
+-        bridge!.uiManager.addUIBlock { (_: RCTUIManager?, viewRegistry: [NSNumber: UIView]?) in
+-            let view: RNLiveStreamViewImpl = (viewRegistry![reactTag] as? RNLiveStreamViewImpl)!
++        bridge?.uiManager.addUIBlock { (uiManager: RCTUIManager?, viewRegistry: [NSNumber: UIView]?) in
++            guard let view = RNLiveStreamViewManager.resolveView(reactTag, uiManager, viewRegistry) else { return }
+             view.zoomRatio = zoomRatio.floatValue
+         }
+     }
 diff --git a/node_modules/@api.video/react-native-livestream/lib/commonjs/index.js b/node_modules/@api.video/react-native-livestream/lib/commonjs/index.js
 index 1de63cb..2de4616 100644
 --- a/node_modules/@api.video/react-native-livestream/lib/commonjs/index.js
