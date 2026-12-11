@@ -10,6 +10,7 @@ import { ChevronLeft, Send, X, Plus, MoreVertical, Check } from 'lucide-react-na
 import { Colors, Fonts } from '../../constants/theme';
 import {
   getMessages, sendMessage, markConversationRead, respondToOffer, getConversationContext,
+  reportConversation, blockConversation,
   type ChatMessage, type ChatOtherParty, type ChatProduct, type ChatOffer,
 } from '../../api/chat';
 import { useChatSocket } from '../../hooks/useChatSocket';
@@ -17,6 +18,7 @@ import { useAuthStore } from '../../store';
 import { Avatar, clockTime, sameDay, dayLabel } from './parts';
 import { ProductPreviewSheet } from '../../components/ProductPreviewSheet';
 import { SellerActionsSheet } from './SellerActionsSheet';
+import { UserMoreSheet } from '../../components/UserMoreSheet';
 
 const QUICK_REPLIES = ['In stock ✓', 'Sold out', 'Shipping ₹60', 'Thank you! 🙏'];
 
@@ -83,6 +85,8 @@ export function ChatScreen(props: ChatScreenProps = {}) {
   const [sending, setSending] = useState(false);
   // Seller-only extras.
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Moderation sheet (report / block the other party) — available to both roles.
+  const [userSheetOpen, setUserSheetOpen] = useState(false);
   const [buyerFollows, setBuyerFollows] = useState(false);
   const [respondingId, setRespondingId] = useState<string | null>(null);
   const listRef = useRef<FlatList<ChatMessage>>(null);
@@ -374,16 +378,14 @@ export function ChatScreen(props: ChatScreenProps = {}) {
             ) : null}
           </View>
         </TouchableOpacity>
-        {seller ? (
-          <TouchableOpacity
-            style={styles.kebab}
-            onPress={() => setSheetOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Selling actions"
-          >
-            <MoreVertical size={20} color={Colors.navy} strokeWidth={2.2} />
-          </TouchableOpacity>
-        ) : null}
+        <TouchableOpacity
+          style={styles.kebab}
+          onPress={() => setUserSheetOpen(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Report or block"
+        >
+          <MoreVertical size={20} color={Colors.navy} strokeWidth={2.2} />
+        </TouchableOpacity>
       </View>
 
       {loading ? (
@@ -478,6 +480,16 @@ export function ChatScreen(props: ChatScreenProps = {}) {
         onClose={() => setPreviewProduct(null)}
         productId={previewProduct?.productId}
         initial={previewProduct as any}
+      />
+
+      <UserMoreSheet
+        visible={userSheetOpen}
+        subjectLabel={title}
+        kind={otherParty?.kind === 'store' ? 'store' : 'user'}
+        onClose={() => setUserSheetOpen(false)}
+        onReport={(reason, note) => reportConversation(conversationId, reason, note)}
+        onBlock={() => blockConversation(conversationId)}
+        onBlocked={close}
       />
 
       {seller ? (

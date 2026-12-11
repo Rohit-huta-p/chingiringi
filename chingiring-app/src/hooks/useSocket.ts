@@ -36,6 +36,8 @@ import type { StreamProductLite } from '../api/streams';
 export interface LiveChatMsg {
   /** Client-generated unique key (safe for FlatList keyExtractor). */
   id: string;
+  /** The sender's user id — present for signed-in senders; drives report/block. */
+  userId?: string;
   user: { name: string; avatarUrl?: string } | null;
   text: string;
   timestamp: string;
@@ -66,6 +68,11 @@ export interface UseSocketOptions {
   onSpotlight?: (productId: string | null) => void;
   /** False for the broadcaster's own connection so it isn't counted as a viewer. Default true. */
   countAsViewer?: boolean;
+  /** The server rejected a chat send (e.g. a guest tried to post). */
+  onChatError?: (e: { message?: string }) => void;
+  /** Changes when the signed-in identity changes — forces a reconnect so the new
+   *  auth token is used for the handshake (a guest who signs in can then post). */
+  identityKey?: string | null;
 }
 
 // ── Token helper (cross-platform) ──────────────────────────────────────────
@@ -95,7 +102,9 @@ export function useSocket({
   onProductsUpdated,
   onPinned,
   onSpotlight,
+  onChatError,
   countAsViewer = true,
+  identityKey,
 }: UseSocketOptions): {
   sendHeart: () => void;
   sendChat: (text: string) => void;
@@ -107,9 +116,9 @@ export function useSocket({
 
   // Stable callback refs — updated every render so callers never stale-close,
   // but changes do NOT re-trigger the socket effect.
-  const cbRef = useRef({ onViewerCount, onHeartBurst, onNewChat, onStreamEnded, onProductsUpdated, onPinned, onSpotlight });
+  const cbRef = useRef({ onViewerCount, onHeartBurst, onNewChat, onStreamEnded, onProductsUpdated, onPinned, onSpotlight, onChatError });
   useEffect(() => {
-    cbRef.current = { onViewerCount, onHeartBurst, onNewChat, onStreamEnded, onProductsUpdated, onPinned, onSpotlight };
+    cbRef.current = { onViewerCount, onHeartBurst, onNewChat, onStreamEnded, onProductsUpdated, onPinned, onSpotlight, onChatError };
   });
 
   // Connect / disconnect effect — re-runs only when streamId changes.
@@ -178,13 +187,14 @@ export function useSocket({
 
       socket.on(
         'new_chat',
-        (msg: { streamId: string; user: { name?: string; avatarUrl?: string } | null; text: string; timestamp: string; isAuthor?: boolean }) => {
+        (msg: { streamId: string; userId?: string; user: { name?: string; avatarUrl?: string } | null; text: string; timestamp: string; isAuthor?: boolean }) => {
           const displayName =
             msg.user?.name ?? 'Guest';
           cbRef.current.onNewChat?.({
             // Use a composite key: timestamp + random suffix ensures uniqueness
             // even when the same message arrives in back-to-back frames.
             id: `${msg.timestamp}-${Math.random().toString(36).slice(2, 7)}`,
+            userId: msg.userId,
             user: msg.user ? { name: displayName, avatarUrl: msg.user.avatarUrl } : null,
             text: msg.text,
             timestamp: msg.timestamp,
@@ -195,6 +205,10 @@ export function useSocket({
 
       socket.on('stream_ended', () => {
         cbRef.current.onStreamEnded?.();
+      });
+
+      socket.on('chat_error', (e: { message?: string } = {}) => {
+        cbRef.current.onChatError?.(e);
       });
 
       socket.on(
@@ -233,7 +247,7 @@ export function useSocket({
       }
       socketRef.current = null;
     };
-  }, [streamId]); // reconnect only if streamId changes
+  }, [streamId, identityKey]); // reconnect on stream change or when the signed-in identity changes
 
   // ── Client → server actions ─────────────────────────────────────────────
 

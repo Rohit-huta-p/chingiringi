@@ -125,16 +125,24 @@ export function attachStreamSocket(ns) {
     // ── chat_message ───────────────────────────────────────────────────────
     socket.on('chat_message', ({ streamId, text } = {}) => {
       if (!streamId || typeof text !== 'string') return;
+      // Posting requires a signed-in account so every message has an identifiable
+      // sender a viewer can report or block (App Store Guideline 1.2). Guests can
+      // still watch and read chat; the client also gates send behind sign-in.
+      if (!user?._id) {
+        socket.emit('chat_error', { streamId, reason: 'auth', message: 'Sign in to join the chat.' });
+        return;
+      }
       const trimmed = text.trim().slice(0, 200);
       if (!trimmed) return;
 
       const room = `stream:${streamId}`;
-      // Emit `user` as an OBJECT { name, avatarUrl } — the client reads
-      // msg.user?.name / msg.user?.avatarUrl. (Previously sent as a bare string,
-      // which made every message render as "Guest" with no avatar.) Guests → null.
+      // Emit `user` as an OBJECT { name, avatarUrl } plus the sender's `userId`
+      // so a viewer can report/block them. The client reads msg.user?.name /
+      // msg.user?.avatarUrl and msg.userId.
       ns.to(room).emit('new_chat', {
         streamId,
-        user: user ? { name: user.name, avatarUrl: user.avatarUrl ?? null } : null,
+        userId: String(user._id),
+        user: { name: user.name, avatarUrl: user.avatarUrl ?? null },
         text: trimmed,
         timestamp: Date.now(),
         isAuthor: !!socket.data.isHost, // the broadcaster's own messages

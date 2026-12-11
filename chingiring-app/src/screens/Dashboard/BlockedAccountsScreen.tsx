@@ -8,7 +8,7 @@ import { Colors, Fonts } from '../../constants/theme';
 import { videosAPI } from '../../api/videos';
 import { notify } from '../../utils/dialog';
 
-/** Creators the user has blocked from the video feed, with one-tap Unblock. */
+/** People the user has blocked — from the feed, a chat, or a store — with one-tap Unblock. */
 export const BlockedAccountsScreen = () => {
   const nav = useNavigation<any>();
   const qc = useQueryClient();
@@ -39,7 +39,7 @@ export const BlockedAccountsScreen = () => {
           <View style={s.empty}>
             <UserX size={40} color="#cbd5e1" strokeWidth={1.5} />
             <Text style={s.emptyTitle}>No blocked accounts</Text>
-            <Text style={s.emptySub}>Creators you block from the video feed will show up here.</Text>
+            <Text style={s.emptySub}>People you block — from the feed, a chat, or a store — show up here.</Text>
           </View>
         ) : (
           blocks.map((b) => {

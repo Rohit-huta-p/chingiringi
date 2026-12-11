@@ -1,6 +1,11 @@
 import { Conversation, Message } from './chatModel.js';
 import Store from '../stores/storeModel.js';
 import Follow from '../follows/followModel.js';
+import VideoBlock from '../videos/videoBlockModel.js';
+import { fileUserReport } from '../users/moderationService.js';
+
+// Report reasons accepted from clients — mirrors videoReportModel's enum.
+const REPORT_REASONS = ['spam', 'inappropriate', 'violence', 'hate', 'misleading', 'copyright', 'other'];
 
 // ── Socket emit helper ───────────────────────────────────────────────────────
 // Emits to the /chat namespace. Multiple rooms in one call de-dupe recipients,
@@ -163,6 +168,25 @@ async function markConversationRead(conv, isBuyer) {
   });
 }
 
+// ── Moderation helpers (App Store Guideline 1.2) ───────────────────────────────
+
+/** The OTHER participant's user id, given the caller. */
+function otherParticipantId(conv, userId) {
+  return String(conv.buyerId) === String(userId) ? conv.sellerId : conv.buyerId;
+}
+
+/** True if either side has blocked the other — messaging is then refused both ways. */
+async function isBlockedBetween(a, b) {
+  if (!a || !b) return false;
+  const hit = await VideoBlock.exists({
+    $or: [
+      { user: a, blockedUser: b },
+      { user: b, blockedUser: a },
+    ],
+  });
+  return !!hit;
+}
+
 // ── Controllers ──────────────────────────────────────────────────────────────
 
 /**
@@ -182,6 +206,10 @@ export const getOrCreateConversation = async (req, res) => {
   if (String(store.ownerId) === String(buyerId)) {
     res.status(400);
     throw new Error("You can't start a chat with your own store");
+  }
+  if (await isBlockedBetween(buyerId, store.ownerId)) {
+    res.status(403);
+    throw new Error('You can’t message this seller.');
   }
 
   let conv = await Conversation.findOne({ buyerId, storeId });
@@ -225,7 +253,29 @@ export const getConversations = async (req, res) => {
     .limit(100)
     .lean();
 
-  const conversations = convs.map((c) => shapeConversation(c, userId));
+  // Hide threads with anyone the caller has blocked, or who has blocked the caller.
+  const uid = String(userId);
+  const otherOf = (c) => {
+    const bId = String(c.buyerId?._id ?? c.buyerId);
+    return bId === uid ? (c.sellerId ? String(c.sellerId) : null) : bId;
+  };
+  const otherIds = [...new Set(convs.map(otherOf).filter(Boolean))];
+  const blockedSet = new Set();
+  if (otherIds.length) {
+    const blocks = await VideoBlock.find({
+      $or: [
+        { user: userId, blockedUser: { $in: otherIds } },
+        { user: { $in: otherIds }, blockedUser: userId },
+      ],
+    }).select('user blockedUser').lean();
+    for (const b of blocks) {
+      blockedSet.add(String(b.user) === uid ? String(b.blockedUser) : String(b.user));
+    }
+  }
+
+  const conversations = convs
+    .filter((c) => { const o = otherOf(c); return !o || !blockedSet.has(o); })
+    .map((c) => shapeConversation(c, userId));
   res.status(200).json({ status: 'success', data: { conversations } });
 };
 
@@ -291,6 +341,12 @@ export const sendMessage = async (req, res) => {
   const isSeller = String(conv.sellerId) === String(userId);
   if (!isBuyer && !isSeller) { res.status(403); throw new Error('Not a participant in this conversation'); }
 
+  const otherId = otherParticipantId(conv, userId);
+  if (await isBlockedBetween(userId, otherId)) {
+    res.status(403);
+    throw new Error('You can’t message this user — one of you has blocked the other.');
+  }
+
   const product = pickProduct(req.body?.product);
   // Only the seller may attach a price offer; a buyer-sent offer is ignored.
   const offer = isSeller ? pickOffer(req.body?.offer) : undefined;
@@ -326,6 +382,66 @@ export const sendMessage = async (req, res) => {
 };
 
 /**
+ * POST /api/chat/conversations/:id/report   body: { reason, note? }
+ * Report the OTHER participant in this thread. The backend resolves who that is
+ * from the conversation, so the client needn't know their user id. Idempotent
+ * per (reporter, reported). App Store Guideline 1.2.
+ */
+export const reportConversation = async (req, res) => {
+  const userId = req.user._id;
+  const conv = await Conversation.findById(req.params.id);
+  if (!conv) { res.status(404); throw new Error('Conversation not found'); }
+  const isBuyer  = String(conv.buyerId) === String(userId);
+  const isSeller = String(conv.sellerId) === String(userId);
+  if (!isBuyer && !isSeller) { res.status(403); throw new Error('Not a participant in this conversation'); }
+
+  const reason = String(req.body?.reason || '').trim();
+  if (!REPORT_REASONS.includes(reason)) { res.status(400); throw new Error('Pick a valid reason'); }
+  const note = String(req.body?.note || '').trim().slice(0, 300);
+  const reportedUser = otherParticipantId(conv, userId);
+  await fileUserReport({ reporter: userId, reportedUser, reason, note, context: 'chat', conversationId: conv._id });
+  res.status(200).json({ status: 'success', data: { reported: true } });
+};
+
+/**
+ * POST /api/chat/conversations/:id/block
+ * Block the other participant: hides the thread for the caller and refuses
+ * messaging both ways (enforced in sendMessage / getOrCreateConversation).
+ * Reuses the app-wide VideoBlock primitive, so the block also hides that user's
+ * clips and live streams.
+ */
+export const blockConversation = async (req, res) => {
+  const userId = req.user._id;
+  const conv = await Conversation.findById(req.params.id).select('buyerId sellerId');
+  if (!conv) { res.status(404); throw new Error('Conversation not found'); }
+  const isBuyer  = String(conv.buyerId) === String(userId);
+  const isSeller = String(conv.sellerId) === String(userId);
+  if (!isBuyer && !isSeller) { res.status(403); throw new Error('Not a participant in this conversation'); }
+
+  const blockedUser = otherParticipantId(conv, userId);
+  await VideoBlock.updateOne(
+    { user: userId, blockedUser },
+    { $setOnInsert: { user: userId, blockedUser } },
+    { upsert: true },
+  );
+  res.status(200).json({ status: 'success', data: { blocked: true } });
+};
+
+/** DELETE /api/chat/conversations/:id/block — unblock the other participant. */
+export const unblockConversation = async (req, res) => {
+  const userId = req.user._id;
+  const conv = await Conversation.findById(req.params.id).select('buyerId sellerId');
+  if (!conv) { res.status(404); throw new Error('Conversation not found'); }
+  const isBuyer  = String(conv.buyerId) === String(userId);
+  const isSeller = String(conv.sellerId) === String(userId);
+  if (!isBuyer && !isSeller) { res.status(403); throw new Error('Not a participant in this conversation'); }
+
+  const blockedUser = otherParticipantId(conv, userId);
+  await VideoBlock.deleteOne({ user: userId, blockedUser });
+  res.status(200).json({ status: 'success', data: { blocked: false } });
+};
+
+/**
  * POST /api/chat/conversations/:id/offers/:messageId/respond   body: { action }
  * The BUYER accepts or declines a seller's pending offer. Flips the offer's
  * status in place and broadcasts `offer_updated` so both open threads live-patch
@@ -346,6 +462,9 @@ export const respondToOffer = async (req, res) => {
   if (!isBuyer && !isSeller) { res.status(403); throw new Error('Not a participant in this conversation'); }
   // Only the recipient of the offer (the buyer) may accept/decline it.
   if (!isBuyer) { res.status(403); throw new Error('Only the buyer can respond to an offer'); }
+  if (await isBlockedBetween(userId, otherParticipantId(conv, userId))) {
+    res.status(403); throw new Error('You can’t respond — one of you has blocked the other.');
+  }
 
   const msg = await Message.findOne({ _id: req.params.messageId, conversationId: conv._id });
   if (!msg || !msg.offer || typeof msg.offer.offerPrice !== 'number') {
@@ -395,13 +514,19 @@ export const getConversationContext = async (req, res) => {
 export const getUnreadTotal = async (req, res) => {
   const userId = req.user._id;
 
+  // Exclude threads with a blocked counterpart (either direction) so a hidden
+  // thread can't leave a stuck, unclearable badge.
+  const myBlocks = await VideoBlock.find({ $or: [{ user: userId }, { blockedUser: userId }] })
+    .select('user blockedUser').lean();
+  const blockedIds = myBlocks.map((b) => (b.user.equals(userId) ? b.blockedUser : b.user));
+
   const [buyerAgg, sellerAgg] = await Promise.all([
     Conversation.aggregate([
-      { $match: { buyerId: userId } },
+      { $match: { buyerId: userId, sellerId: { $nin: blockedIds } } },
       { $group: { _id: null, total: { $sum: '$unreadBuyer' } } },
     ]),
     Conversation.aggregate([
-      { $match: { sellerId: userId } },
+      { $match: { sellerId: userId, buyerId: { $nin: blockedIds } } },
       { $group: { _id: null, total: { $sum: '$unreadSeller' } } },
     ]),
   ]);

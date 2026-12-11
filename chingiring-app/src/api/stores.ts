@@ -2,6 +2,8 @@ import apiClient from './client';
 
 export interface Store {
   _id: string;
+  /** Owner (seller) user id — present on seller-created stores; absent on admin-created ones. */
+  ownerId?: string;
   name: string;
   shortName: string;
   slug?: string;

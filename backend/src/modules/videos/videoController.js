@@ -7,6 +7,7 @@ import VideoInteraction from './videoInteractionModel.js';
 import VideoComment from './videoCommentModel.js';
 import VideoReport from './videoReportModel.js';
 import VideoBlock from './videoBlockModel.js';
+import { fileUserReport } from '../users/moderationService.js';
 import { notify } from '../notifications/notificationService.js';
 
 // @desc  Mint a direct-upload URL (Cloudflare or Mux)  @route POST /api/videos/upload-url  @access admin
@@ -223,6 +224,11 @@ export const listComments = async (req, res) => {
   const limit = Math.min(Number(req.query.limit) || 20, 50);
   const filter = { video: req.params.id };
   if (req.query.cursor) filter._id = { $lt: req.query.cursor };
+  // Hide comments from authors the caller has blocked (App Store Guideline 1.2).
+  if (req.user?._id) {
+    const blocks = await VideoBlock.find({ user: req.user._id }).select('blockedUser').lean();
+    if (blocks.length) filter.user = { $nin: blocks.map((b) => b.blockedUser) };
+  }
   const comments = await VideoComment.find(filter)
     .sort({ _id: -1 })
     .limit(limit)
@@ -247,6 +253,23 @@ export const deleteComment = async (req, res) => {
   await comment.deleteOne();
   await Video.updateOne({ _id: comment.video }, { $inc: { 'stats.comments': -1 } });
   res.status(200).json({ status: 'success', data: { deleted: true } });
+};
+
+// @desc  Report a comment  @route POST /comments/:commentId/report  @access protect
+// Files a user-on-user report against the comment's author (reactive moderation,
+// App Store Guideline 1.2). Idempotent per (reporter, author) via fileUserReport.
+export const reportComment = async (req, res) => {
+  const reason = String(req.body?.reason || '');
+  if (!REPORT_REASONS.includes(reason)) { res.status(400); throw new Error('Pick a valid reason'); }
+  const note = String(req.body?.note || '').trim().slice(0, 300);
+  const comment = await VideoComment.findById(req.params.commentId).select('user text video').lean();
+  if (!comment) { res.status(404); throw new Error('Comment not found'); }
+  if (String(comment.user) === String(req.user._id)) { res.status(400); throw new Error("You can't report your own comment"); }
+  await fileUserReport({
+    reporter: req.user._id, reportedUser: comment.user, reason, note, context: 'comment',
+    evidence: { kind: 'comment', refId: comment._id, videoId: comment.video, text: comment.text },
+  });
+  res.status(200).json({ status: 'success', data: { reported: true } });
 };
 
 // ── Report a video / block a creator ───────────────────────────────────────
