@@ -21,6 +21,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.chingiringi.app",
+      "appleTeamId": "363825G9QV",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "Chingiringi uses your camera so you can broadcast live to your buyers.",
