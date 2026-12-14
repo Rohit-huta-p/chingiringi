@@ -94,6 +94,17 @@ const NativeUnavailable: React.FC = () => (
   </View>
 );
 
+// ── Ingest transport ───────────────────────────────────────────────────────
+// Mux takes the same stream key over RTMPS (TLS, :443) and plain RTMP (:5222).
+// :443 is open on virtually every mobile/Wi-Fi network; :5222 is the port that
+// restrictive networks block (the original "couldn't reach the live server" on a
+// first go-live). iOS (HaishinKit) speaks RTMPS natively, so iOS dials RTMPS FIRST
+// and falls back once to plain RTMP — the transport verified on a physical iPhone —
+// if RTMPS doesn't connect (see failConnection). Android stays on plain RTMP until
+// rtmpdroid's RTMPS path has been verified on a device; to enable it there, make
+// this `true` — the fallback logic itself is platform-agnostic.
+const RTMPS_FIRST = Platform.OS === 'ios';
+
 // ── Helpers ────────────────────────────────────────────────────────────────
 
 function formatDuration(seconds: number): string {
@@ -299,6 +310,22 @@ export const BroadcasterScreen: React.FC = () => {
   const [connErr, setConnErr] = useState<string>('');
   const endedRef = useRef(false); // true once we've ended/aborted (avoid double-end on unmount)
 
+  // Ingest transport (see RTMPS_FIRST). `ingestModeRef` picks the URL for the next
+  // attempt; `fallbackAvailableRef` is true only during an initial connect (and a
+  // manual Retry): the first failure on RTMPS flips us to plain RTMP once. After
+  // that — or once connected — failures go straight to the overlay, so a mid-stream
+  // drop is never silently re-dialled on a different transport.
+  const ingestModeRef = useRef<'rtmps' | 'rtmp'>(RTMPS_FIRST ? 'rtmps' : 'rtmp');
+  const fallbackAvailableRef = useRef(RTMPS_FIRST);
+  // Why the RTMPS attempt failed — shown with the final error if plain RTMP fails too.
+  const firstFailRef = useRef('');
+  // Bumped when we switch transport so the 20s "still connecting" watchdog re-arms
+  // (connState stays 'connecting' across the switch, so it wouldn't re-run itself).
+  const [attempt, setAttempt] = useState(0);
+  // Indirection so beginBroadcast can report a failure without a useCallback
+  // dependency cycle with failConnection (which retries via beginBroadcast).
+  const failRef = useRef<(detail: string) => void>(() => { });
+
   // End-stream flow
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -394,18 +421,31 @@ export const BroadcasterScreen: React.FC = () => {
 
   // ── Start pushing camera+mic to Mux over RTMPS ─────────────────────────────
   const beginBroadcast = useCallback(async () => {
-    if (startedRef.current) return;
+    // endedRef: once the seller has tapped End, nothing may (re)start the publisher —
+    // a late fallback re-dial would otherwise go live on a stream being aborted.
+    if (startedRef.current || endedRef.current) return;
     if (!liveRef.current || !rtmpUrl || !streamKey) {
       setConnErr(`missing: ${!liveRef.current ? 'view ' : ''}${!rtmpUrl ? 'url ' : ''}${!streamKey ? 'key' : ''}`);
       setConnState('failed');
       return;
     }
     startedRef.current = true;
-    // rtmpdroid doesn't support RTMPS; both Mux ports are reachable, so use PLAIN
-    // RTMP on :5222.
-    const ingestUrl = rtmpUrl
-      .replace(/^rtmps:\/\//i, 'rtmp://')
-      .replace('global-live.mux.com:443', 'global-live.mux.com:5222');
+    // Each attempt gets its own full 20s watchdog, measured from when it actually
+    // starts (not from mount, which a slow camera/mic permission prompt can eat).
+    setAttempt((a) => a + 1);
+    // RTMPS (:443) first where RTMPS_FIRST; otherwise — and as the fallback — plain
+    // RTMP on :5222. Both forms are normalised from whatever the backend returned.
+    // The URL carries no secret (the stream key is passed separately), so it's safe
+    // to log.
+    const mode = ingestModeRef.current;
+    const ingestUrl = mode === 'rtmps'
+      ? rtmpUrl
+          .replace(/^rtmp:\/\//i, 'rtmps://')
+          .replace('global-live.mux.com:5222', 'global-live.mux.com:443')
+      : rtmpUrl
+          .replace(/^rtmps:\/\//i, 'rtmp://')
+          .replace('global-live.mux.com:443', 'global-live.mux.com:5222');
+    console.log('[live] connecting via', mode, ingestUrl);
     try {
       // startStreaming returns a Promise that REJECTS if the native publisher
       // can't start (bad key, camera/codec/permission, or a broken native
@@ -413,14 +453,44 @@ export const BroadcasterScreen: React.FC = () => {
       await liveRef.current.startStreaming(streamKey, ingestUrl);
     } catch (e: any) {
       startedRef.current = false;
-      setConnErr('start rejected: ' + (e?.message ?? String(e)).slice(0, 120));
-      setConnState('failed');
+      failRef.current('start rejected: ' + (e?.message ?? String(e)).slice(0, 120));
     }
   }, [rtmpUrl, streamKey]);
+
+  // Shared connection-failure path. While a fallback is available (iOS: the first
+  // failure on RTMPS) switch once to plain RTMP and retry silently — the seller only
+  // sees the error overlay if that fails too, so one working transport is enough.
+  // Covers a network that blocks/black-holes :443 and, defensively, a native stack
+  // that can't negotiate RTMPS.
+  const failConnection = useCallback((detail: string) => {
+    // Never re-dial once the seller has ended the stream (see beginBroadcast).
+    if (fallbackAvailableRef.current && !endedRef.current) {
+      fallbackAvailableRef.current = false;
+      firstFailRef.current = detail;
+      ingestModeRef.current = 'rtmp';
+      console.log('[live] RTMPS did not connect (' + detail + ') - falling back to plain RTMP');
+      try { liveRef.current?.stopStreaming?.(); } catch { /* already down */ }
+      startedRef.current = false;
+      setConnErr('');
+      setConnState('connecting');
+      setAttempt((a) => a + 1);
+      setTimeout(() => beginBroadcast(), 400);
+      return;
+    }
+    setConnErr(firstFailRef.current ? `rtmps: ${firstFailRef.current} → rtmp: ${detail}` : detail);
+    setConnState('failed');
+  }, [beginBroadcast]);
+  useEffect(() => { failRef.current = failConnection; }, [failConnection]);
 
   // RTMP actually connected → mark the stream live server-side (idle → live),
   // which is what puts it in the live feed and starts the duration timer.
   const handleConnected = useCallback(() => {
+    // Connected: whichever transport got through is the one we keep. Spend the
+    // fallback so a later mid-stream drop goes to the overlay instead of being
+    // silently re-dialled on the other transport.
+    fallbackAvailableRef.current = false;
+    firstFailRef.current = '';
+    console.log('[live] connected via', ingestModeRef.current);
     wasLiveRef.current = true;
     setConnState('live');
     if (streamId) markStreamLive(streamId).catch(() => { });
@@ -438,18 +508,32 @@ export const BroadcasterScreen: React.FC = () => {
   // within 20s, surface it as failed so the seller can retry / see the issue.
   useEffect(() => {
     if (connState !== 'connecting') return;
-    const t = setTimeout(() => setConnState((s) => {
-      if (s === 'connecting') { setConnErr('timed out — no response in 20s (ingest never reached Mux)'); return 'failed'; }
-      return s;
-    }), 20000);
+    const t = setTimeout(() => {
+      const msg = 'timed out — no response in 20s (ingest never reached Mux)';
+      // A hung attempt routes through failConnection, so an RTMPS stall (not just a
+      // hard failure) still triggers the plain-RTMP fallback. This matters natively:
+      // a refused/failed TCP+TLS connect emits Connect.Failed (→ onConnectionFailed),
+      // but HaishinKit's own 15s connect timeout only raises `ioError`, which the
+      // api.video lib answers by silently re-dialling the SAME url with no JS event —
+      // so this watchdog is the only thing that notices a stalled attempt. Only escalate if a
+      // native attempt actually started: a stall while still waiting on camera/mic
+      // permission must NOT re-dial (startStreaming without permission crashes native).
+      if (startedRef.current) failRef.current(msg);
+      else { setConnErr(msg); setConnState('failed'); }
+    }, 20000);
     return () => clearTimeout(t);
-  }, [connState]);
+    // `attempt` re-arms the watchdog after a transport switch (connState stays 'connecting').
+  }, [connState, attempt]);
 
   const retryBroadcast = useCallback(() => {
     // Stop the old publisher first — otherwise startStreaming rejects with
     // "Stream is already running".
     try { liveRef.current?.stopStreaming?.(); } catch { /* already down */ }
     startedRef.current = false;
+    // A manual Retry starts the transport search over from the preferred transport.
+    ingestModeRef.current = RTMPS_FIRST ? 'rtmps' : 'rtmp';
+    fallbackAvailableRef.current = RTMPS_FIRST;
+    firstFailRef.current = '';
     setConnErr('');
     setConnState('connecting');
     setTimeout(() => beginBroadcast(), 400);
@@ -606,9 +690,9 @@ export const BroadcasterScreen: React.FC = () => {
             video={{ bitrate: 1_000_000, fps: 30, resolution: { width: 480, height: 848 } }}
             audio={{ bitrate: 64_000, sampleRate: 44_100, isStereo: false }}
             onConnectionSuccess={handleConnected}
-            onConnectionFailed={(code: any) => { setConnErr('code: ' + String(code ?? 'unknown')); setConnState('failed'); }}
+            onConnectionFailed={(code: any) => failRef.current('code: ' + String(code ?? 'unknown'))}
             onDisconnect={() => setConnState('connecting')}
-            onPermissionsDenied={() => { setConnErr('camera/mic permission denied'); setConnState('failed'); }}
+            onPermissionsDenied={() => { fallbackAvailableRef.current = false; /* another transport can't fix permissions */ setConnErr('camera/mic permission denied'); setConnState('failed'); }}
           />
         </LiveStreamBoundary>
       ) : (
