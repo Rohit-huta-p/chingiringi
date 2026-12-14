@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Platform } from 'react-native';
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import { authAPI } from '../api/auth';
 import { useAuthStore } from '../store';
@@ -12,8 +13,12 @@ import { useAuthStore } from '../store';
 const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID || undefined;
 const iosClientId = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || undefined;
 
-/** Configured once the Web client ID (the id_token audience) is present. */
-export const googleConfigured = !!webClientId;
+// Google Sign-In is Android-only on native. No iOS OAuth client / URL scheme is
+// wired (iosClientId is unset), so the native flow can't complete on iOS — and
+// offering Google on iOS would trigger App Store Guideline 4.8 (which then also
+// requires Sign in with Apple). iOS users sign in with email or phone OTP.
+/** Configured only where Google is usable on native: Android with a Web client ID. */
+export const googleConfigured = Platform.OS !== 'ios' && !!webClientId;
 
 let didConfigure = false;
 function ensureConfigured() {

@@ -16,6 +16,7 @@ import { walletAPI } from '../../api/wallet';
 import { ShareRewardsSummary } from '../../components/ShareRewardsSummary';
 import { LegalModal, LegalType } from '../../components/LegalModal';
 import { EmailVerifyModal } from '../../components/EmailVerifyModal';
+import { openSupportPage } from '../../constants/support';
 
 // Quick action items
 const QUICK_ACTIONS: Array<{
@@ -47,6 +48,7 @@ export const ProfileScreen = () => {
   const onLegalPress = (label: string) => {
     if (label === 'About') setLegal('about');
     else if (label === 'Privacy Policy') setLegal('privacy');
+    else if (label === 'Help & Support') openSupportPage();
   };
 
   const { data: profileData } = useQuery({

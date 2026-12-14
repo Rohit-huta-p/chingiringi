@@ -48,9 +48,8 @@ import { followsAPI } from '../../api/follows';
 import { MobileProfileHeader } from '../../components/MobileProfileHeader';
 import { LegalModal, LegalType } from '../../components/LegalModal';
 import { referralsAPI } from '../../api/referrals';
+import { openSupportPage, openSupportEmail } from '../../constants/support';
 
-// TODO(support): replace with the real support address when confirmed.
-const SUPPORT_EMAIL = 'support@chingiringi.com';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -123,7 +122,6 @@ export const BuyerProfileScreen: React.FC = () => {
   const { followedIds, hydrateFollowedIds } = useFollowStore();
   const qc = useQueryClient();
   const [legal, setLegal] = useState<LegalType | null>(null);
-  const openSupport = () => Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => {});
 
   // Hydrate followed IDs from backend on first mount
   useEffect(() => {
@@ -310,8 +308,8 @@ export const BuyerProfileScreen: React.FC = () => {
             iconColor="#a78bfa"
             iconBg="#f5f3ff"
             title="Help & Support"
-            subtitle="FAQs and contact"
-            onPress={openSupport}
+            subtitle="Help topics and contact"
+            onPress={openSupportPage}
           />
           <ActionRow
             icon={Info}
@@ -340,7 +338,7 @@ export const BuyerProfileScreen: React.FC = () => {
             iconColor="#16a34a"
             iconBg="#dcfce7"
             title="Contact Us"
-            onPress={openSupport}
+            onPress={openSupportEmail}
           />
           <ActionRow
             icon={Settings}

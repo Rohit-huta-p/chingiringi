@@ -29,8 +29,9 @@ import { ChangePasswordModal } from '../../components/ChangePasswordModal';
 import { SettingsSection, SettingRow, SettingToggle, Tint } from '../../components/SettingsList';
 import { LegalModal, LegalType } from '../../components/LegalModal';
 
-// TODO(support): confirm the real support address + store listing URL.
-const SUPPORT_EMAIL = 'support@chingiringi.com';
+import { openSupportPage } from '../../constants/support';
+
+// TODO(support): confirm the store listing URL (currently the Play Store link).
 const RATE_URL = 'https://play.google.com/store/apps/details?id=com.chingiringi.app';
 import { usePullToRefresh } from '../../hooks/usePullToRefresh';
 
@@ -191,7 +192,7 @@ export const MobileSettingsScreen = () => {
 
           {/* ── Support ─────────────────────────────────── */}
           <SettingsSection title="Support" icon={LifeBuoy} {...Tint.teal}>
-            <SettingRow icon={HelpCircle} {...Tint.sky} label="Help & Support" onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => {})} />
+            <SettingRow icon={HelpCircle} {...Tint.sky} label="Help & Support" onPress={openSupportPage} />
             <SettingRow icon={FileText} {...Tint.slate} label="Terms of Service" onPress={() => setLegal('terms')} />
             <SettingRow icon={ScrollText} {...Tint.teal} label="Privacy Policy" onPress={() => setLegal('privacy')} />
             <SettingRow icon={Star} {...Tint.amber} label="Rate the App" onPress={() => Linking.openURL(RATE_URL).catch(() => {})} />
