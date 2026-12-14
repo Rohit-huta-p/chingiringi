@@ -22,6 +22,7 @@ import { SettingsSection, SettingRow, SettingToggle, Tint } from '../../componen
 import { profileAPI } from '../../api/profile';
 import { notificationsAPI } from '../../api/notifications';
 import { registerForPush, unregisterForPush } from '../../lib/push';
+import { openSupportPage } from '../../constants/support';
 
 // ---------------------------------------------------------------------------
 // SettingsScreen (desktop / wide web)
@@ -174,7 +175,7 @@ export const SettingsScreen = () => {
 
           {/* Support */}
           <SettingsSection title="Support" icon={LifeBuoy} {...Tint.teal}>
-            <SettingRow icon={HelpCircle} {...Tint.sky} label="Help & Support" onPress={() => {}} />
+            <SettingRow icon={HelpCircle} {...Tint.sky} label="Help & Support" onPress={openSupportPage} />
             <SettingRow icon={FileText} {...Tint.slate} label="Terms of Service" onPress={() => {}} />
             <SettingRow icon={ScrollText} {...Tint.teal} label="Privacy Policy" onPress={() => {}} />
             <SettingRow icon={Star} {...Tint.amber} label="Rate the App" onPress={() => {}} />

@@ -29,7 +29,6 @@ import {
   Image,
   Alert,
   Share,
-  Linking,
   RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -64,12 +63,11 @@ import { useMyStore } from '../../hooks/useMyStore';
 import { type VerificationStatus } from '../../api/verification';
 import { LegalModal, LegalType } from '../../components/LegalModal';
 import { EmailVerifyModal } from '../../components/EmailVerifyModal';
+import { openSupportPage, openSupportEmail } from '../../constants/support';
 
 // The seller tab bar (SellerTabNavigator) is position:absolute and overlays
 // content — pad the scroll past it so the last row clears the bar.
 const TAB_BAR_CLEARANCE = 90;
-
-const SUPPORT_EMAIL = 'support@chingiringi.com';
 
 // ── Account action row ──────────────────────────────────────────────────────
 
@@ -347,8 +345,8 @@ export const SellerProfileTabScreen: React.FC = () => {
             iconColor="#a78bfa"
             iconBg="#f5f3ff"
             title="Help & support"
-            subtitle="FAQs, raise a ticket & more"
-            onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => {})}
+            subtitle="Help topics & contact details"
+            onPress={openSupportPage}
           />
           <Row
             icon={MessageCircle}
@@ -356,7 +354,7 @@ export const SellerProfileTabScreen: React.FC = () => {
             iconBg="#dcfce7"
             title="Contact us"
             subtitle="Get in touch with our team"
-            onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => {})}
+            onPress={openSupportEmail}
           />
           <Row icon={Shield} iconColor="#ef4444" iconBg="#fee2e2" title="Privacy policy" subtitle="How we handle your data" onPress={() => setLegal('privacy')} />
           <Row icon={FileText} iconColor="#f59e0b" iconBg="#fef3c7" title="Terms & conditions" subtitle="Rules, policies & agreements" onPress={() => setLegal('terms')} />

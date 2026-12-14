@@ -14,7 +14,7 @@
  * targeted resubmit). "resubmit" is a focused local view — identity stays on
  * file, only the store document is re-uploaded.
  *
- * NOTE: support email/phone are PLACEHOLDERS pending real values.
+ * Support contact = the shared email + public Support page (constants/support.ts).
  */
 import React, { useState, useEffect } from 'react';
 import {
@@ -25,24 +25,21 @@ import {
   Pressable,
   ActivityIndicator,
   Alert,
-  Linking,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, CommonActions } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ChevronLeft, ChevronDown, ShieldCheck, Clock, XCircle, FileText, Truck, Receipt,
-  CreditCard, Fingerprint, Car, Plane, Mail, Phone, Lock, CheckCircle2,
+  CreditCard, Fingerprint, Car, Plane, Mail, Globe, Lock, CheckCircle2,
   MessageCircle, FileCheck, Building2,
 } from 'lucide-react-native';
 import { Colors, Fonts } from '../../constants/theme';
 import { KycUploader, type KycValue } from '../../components/KycUploader';
 import { verificationAPI, type SellerStore, type VerificationStatus, type DocType, type IdentityType, type KycUrls } from '../../api/verification';
 import { MY_STORE_QUERY_KEY } from '../../hooks/useMyStore';
+import { SUPPORT_EMAIL, openSupportEmail, openSupportPage } from '../../constants/support';
 
-// ⚠️ PLACEHOLDERS — replace with the real support channels.
-const SUPPORT_EMAIL = 'support@chingiringi.com';
-const SUPPORT_PHONE = '+91 XXXXX XXXXX';
 
 // Status colors not in the shared theme — one-off semantic accents specific
 // to this screen's states (amber/green/red), distinct from the brand palette.
@@ -115,10 +112,10 @@ const Accordion: React.FC<{
   );
 };
 
-// ── Contact-for-support card (email + phone) ────────────────────────────────
+// ── Contact-for-support card (email + support page) ─────────────────────────
 const ContactCard: React.FC = () => (
   <View style={styles.contactCard}>
-    <Pressable style={styles.contactRow} onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => {})}>
+    <Pressable style={styles.contactRow} onPress={openSupportEmail}>
       <View style={styles.contactIcon}><Mail size={15} color={Colors.orange} strokeWidth={2} /></View>
       <View style={{ flex: 1 }}>
         <Text style={styles.contactLabel}>Email</Text>
@@ -126,11 +123,11 @@ const ContactCard: React.FC = () => (
       </View>
     </Pressable>
     <View style={styles.contactDivider} />
-    <Pressable style={styles.contactRow} onPress={() => Linking.openURL(`tel:${SUPPORT_PHONE.replace(/\s/g, '')}`).catch(() => {})}>
-      <View style={styles.contactIcon}><Phone size={15} color={Colors.orange} strokeWidth={2} /></View>
+    <Pressable style={styles.contactRow} onPress={openSupportPage}>
+      <View style={styles.contactIcon}><Globe size={15} color={Colors.orange} strokeWidth={2} /></View>
       <View style={{ flex: 1 }}>
-        <Text style={styles.contactLabel}>Phone</Text>
-        <Text style={styles.contactValue}>{SUPPORT_PHONE}</Text>
+        <Text style={styles.contactLabel}>Support page</Text>
+        <Text style={styles.contactValue}>chingiringi.com/support</Text>
       </View>
     </Pressable>
   </View>

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert,
-  Share, Platform, RefreshControl, Linking,
+  Share, Platform, RefreshControl,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -21,6 +21,7 @@ import { MobileProfileHeader } from '../../components/MobileProfileHeader';
 import { ShareRewardsSummary } from '../../components/ShareRewardsSummary';
 import { LegalModal, LegalType } from '../../components/LegalModal';
 import { EmailVerifyModal } from '../../components/EmailVerifyModal';
+import { openSupportPage, openSupportEmail } from '../../constants/support';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -338,8 +339,8 @@ export const MobileProfileScreen = () => {
             iconColor="#a78bfa"
             iconBg="#f5f3ff"
             title="Help & Support"
-            subtitle="FAQs, raise a ticket & more"
-            onPress={() => Linking.openURL('mailto:support@chingiringi.com').catch(() => {})}
+            subtitle="Help topics & contact details"
+            onPress={openSupportPage}
           />
           <QuickAction
             icon={MessageCircle}
@@ -347,7 +348,7 @@ export const MobileProfileScreen = () => {
             iconBg="#dcfce7"
             title="Contact Us"
             subtitle="Get in touch with our team"
-            onPress={() => Linking.openURL('mailto:support@chingiringi.com').catch(() => {})}
+            onPress={openSupportEmail}
           />
           <QuickAction
             icon={Shield}
