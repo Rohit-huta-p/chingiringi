@@ -1,0 +1,19 @@
+# Ruby dependencies for fastlane (Google Play store delivery for this Expo + EAS app).
+#
+# fastlane here does NOT build the app — EAS Build keeps compiling & signing.
+# fastlane's job is `supply`: upload the EAS-built .aab to Google Play and
+# manage the store listing (metadata, screenshots, release notes).
+#
+# WHY THIS FILE LIVES IN fastlane/ AND NOT IN THE APP ROOT: the Render web static
+# site builds from chingiring-app/. A Gemfile in that folder makes Render install
+# Ruby and run `bundle install` with bundler 1.17.2 (pinned by Gemfile.lock), which
+# crashes on Ruby 3.4 (`untaint`) and blocks every web deploy. Keep it out of the root.
+#
+# Run from chingiring-app/ (gems install into ../vendor/bundle via fastlane/.bundle/config):
+#     export BUNDLE_GEMFILE=fastlane/Gemfile     # once per shell
+#     bundle install
+#     bundle exec fastlane android <lane>
+
+source "https://rubygems.org"
+
+gem "fastlane"
