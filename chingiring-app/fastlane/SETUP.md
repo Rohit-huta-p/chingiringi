@@ -18,11 +18,17 @@ changes before they go live).
 ## 1. Install (one time, this machine)
 
 Gems install into a project-local path (`vendor/bundle`) — no `sudo`, nothing touches
-system Ruby. This is already configured in `.bundle/config` (which is committed on purpose
-so fresh clones vendor gems the same way).
+system Ruby. This is already configured in `fastlane/.bundle/config` (which is committed on
+purpose so fresh clones vendor gems the same way).
+
+The `Gemfile` lives in `fastlane/`, **not** in the app root, on purpose: the Render web
+static site builds from `chingiring-app/`, and a Gemfile there makes Render run
+`bundle install` with bundler 1.17.2 on Ruby 3.4 (`undefined method 'untaint'`), which
+fails every web deploy. So point bundler at it once per shell:
 
 ```bash
 cd chingiring-app
+export BUNDLE_GEMFILE=fastlane/Gemfile
 bundle install
 ```
 

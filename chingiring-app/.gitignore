@@ -44,11 +44,14 @@ yarn-error.*
 /ios
 /android
 
-# fastlane / Ruby bundle (Google Play delivery) — see fastlane/README.md
-# Track .bundle/config (BUNDLE_PATH only, no secrets) so `bundle install` vendors
-# gems on a fresh clone — macOS system Bundler otherwise needs sudo.
-/.bundle/*
-!/.bundle/config
+# fastlane / Ruby bundle (Google Play delivery) — see fastlane/SETUP.md
+# The Gemfile lives in fastlane/, NOT the web root: a Gemfile in the root makes the
+# Render web static site run `bundle install` and crash its build.
+# Track fastlane/.bundle/config (BUNDLE_PATH only, no secrets) so `bundle install`
+# vendors gems into ./vendor on a fresh clone — macOS system Bundler otherwise needs sudo.
+/.bundle/
+/fastlane/.bundle/*
+!/fastlane/.bundle/config
 /vendor/
 fastlane/report.xml
 fastlane/test_output/
