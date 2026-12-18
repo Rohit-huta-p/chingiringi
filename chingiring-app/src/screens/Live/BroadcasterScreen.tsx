@@ -97,13 +97,17 @@ const NativeUnavailable: React.FC = () => (
 // ── Ingest transport ───────────────────────────────────────────────────────
 // Mux takes the same stream key over RTMPS (TLS, :443) and plain RTMP (:5222).
 // :443 is open on virtually every mobile/Wi-Fi network; :5222 is the port that
-// restrictive networks block (the original "couldn't reach the live server" on a
-// first go-live). iOS (HaishinKit) speaks RTMPS natively, so iOS dials RTMPS FIRST
-// and falls back once to plain RTMP — the transport verified on a physical iPhone —
-// if RTMPS doesn't connect (see failConnection). Android stays on plain RTMP until
-// rtmpdroid's RTMPS path has been verified on a device; to enable it there, make
-// this `true` — the fallback logic itself is platform-agnostic.
-const RTMPS_FIRST = Platform.OS === 'ios';
+// restrictive networks block (the original "couldn't reach the live server" /
+// java.net.ConnectException on a first go-live — hit on Android, where the
+// broadcaster used to force plain RTMP on :5222). So dial RTMPS FIRST and fall
+// back once to plain RTMP only if RTMPS doesn't connect (see failConnection).
+// Both native stacks speak RTMPS: iOS (HaishinKit) natively — verified on a
+// physical iPhone — and Android via rtmpdroid's `-packed` artifact (android
+// build.gradle pins `video.api:rtmpdroid:1.2.1-packed`), which bundles libssl.
+// The fallback logic below is platform-agnostic; this flag only picks the
+// preferred first transport and doubles as a one-line kill-switch (flip to
+// `Platform.OS === 'ios'` to put Android back on plain RTMP).
+const RTMPS_FIRST = true;
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -457,8 +461,8 @@ export const BroadcasterScreen: React.FC = () => {
     }
   }, [rtmpUrl, streamKey]);
 
-  // Shared connection-failure path. While a fallback is available (iOS: the first
-  // failure on RTMPS) switch once to plain RTMP and retry silently — the seller only
+  // Shared connection-failure path. While a fallback is available (the first
+  // failure on RTMPS, on either platform) switch once to plain RTMP and retry silently — the seller only
   // sees the error overlay if that fails too, so one working transport is enough.
   // Covers a network that blocks/black-holes :443 and, defensively, a native stack
   // that can't negotiate RTMPS.
