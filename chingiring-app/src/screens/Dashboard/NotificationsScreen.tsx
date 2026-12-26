@@ -1,9 +1,10 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, useWindowDimensions, ActivityIndicator, RefreshControl } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { Colors } from '../../constants/theme';
 import { Card } from '../../components/Card';
 import { MobileAuthHeader } from '../../components/MobileAuthHeader';
-import { Coins, ArrowDownToLine, PlaySquare } from 'lucide-react-native';
+import { Coins, ArrowDownToLine, PlaySquare, Package } from 'lucide-react-native';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { notificationsAPI, AppNotification } from '../../api/notifications';
 
@@ -20,6 +21,7 @@ function formatTimeAgo(dateStr: string): string {
 }
 
 export const NotificationsScreen = () => {
+  const navigation = useNavigation<any>();
   const { width } = useWindowDimensions();
   const isMobile = width < 768;
   const qc = useQueryClient();
@@ -113,16 +115,19 @@ export const NotificationsScreen = () => {
               item.type === 'coins_credited' ||
               item.type === 'coins_unlocked' ||
               item.type === 'wallet_credited';
+            const isOrder = item.type.startsWith('order_');
             const isVideo = item.type === 'video_approved' || item.type === 'video_rejected' || item.type === 'video_comment';
-            const Icon = isCoins ? Coins : isVideo ? PlaySquare : ArrowDownToLine;
+            const Icon = isOrder ? Package : isCoins ? Coins : isVideo ? PlaySquare : ArrowDownToLine;
             return (
               <TouchableOpacity
                 key={item._id}
                 style={[styles.notifItem, !item.read && styles.notifItemUnread]}
                 onPress={() => {
                   if (!item.read) markReadMut.mutate(item._id);
+                  const orderId = item.type.startsWith('order_') ? (item.data as any)?.orderId : undefined;
+                  if (orderId) navigation.navigate('OrderDetail', { orderId });
                 }}
-                activeOpacity={item.read ? 1 : 0.7}
+                activeOpacity={item.read && !item.type.startsWith('order_') ? 1 : 0.7}
               >
                 <View style={styles.notifRow}>
                   <View style={[

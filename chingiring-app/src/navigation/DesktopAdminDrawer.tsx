@@ -17,10 +17,11 @@ import { WalletOperationsScreen } from '../screens/Admin/WalletOperationsScreen'
 import { AdminProfileScreen } from '../screens/Admin/AdminProfileScreen';
 import { AdminVideoUploadScreen } from '../screens/Admin/AdminVideoUploadScreen';
 import { AdminStoreVerificationsScreen } from '../screens/Admin/AdminStoreVerificationsScreen';
+import { AdminOrdersScreen } from '../screens/Orders/AdminOrdersScreen';
+import { OrderDetailScreen } from '../screens/Orders/OrderDetailScreen';
 
 const Drawer = createDrawerNavigator();
 
-const AdminOrdersScreen = createAdminPlaceholder('Orders');
 const AdminInventoryScreen = createAdminPlaceholder('Inventory');
 
 export default function DesktopAdminDrawer() {
@@ -55,6 +56,7 @@ export default function DesktopAdminDrawer() {
       <Drawer.Screen name="AdminStoreVerifications" component={AdminStoreVerificationsScreen} options={{ title: 'Store Verifications' }} />
       <Drawer.Screen name="AdminVideos" component={AdminVideoUploadScreen} />
       <Drawer.Screen name="AdminOrders" component={AdminOrdersScreen} />
+      <Drawer.Screen name="OrderDetail" component={OrderDetailScreen} options={{ title: 'Order' }} />
       <Drawer.Screen name="AdminInventory" component={AdminInventoryScreen} />
       <Drawer.Screen name="AdminBanners" component={AdminBannersScreen} />
       <Drawer.Screen name="AdminCoupons" component={AdminCouponsScreen} />

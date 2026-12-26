@@ -39,8 +39,7 @@ import {
   HelpCircle,
   Info,
   MessageCircle,
-  MapPin,
-} from 'lucide-react-native';
+  MapPin, Package } from 'lucide-react-native';
 import { Colors, Fonts } from '../../constants/theme';
 import { useAuthStore } from '../../store';
 import { useFollowStore } from '../../hooks/useFollow';
@@ -292,6 +291,14 @@ export const BuyerProfileScreen: React.FC = () => {
 
           {/* ── Account ───────────────────────────────────────────────── */}
           <SectionHeader label="ACCOUNT" />
+          <ActionRow
+            icon={Package}
+            iconColor="#7c3aed"
+            iconBg="#f5f3ff"
+            title="My Orders"
+            subtitle="Track what you bought"
+            onPress={() => nav.navigate('MyOrders')}
+          />
           <ActionRow
             icon={MapPin}
             iconColor="#0ea5e9"

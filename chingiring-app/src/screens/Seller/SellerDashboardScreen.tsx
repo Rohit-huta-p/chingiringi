@@ -53,6 +53,7 @@ import { getMyStreams, formatStreamMeta } from '../../api/streams';
 import { type SellerStore } from '../../api/verification';
 import { useMyStore } from '../../hooks/useMyStore';
 import { DashboardSkeleton, SellerMessageState, DashboardNoStore, DashboardLocked } from './SellerStates';
+import { ordersAPI } from '../../api/orders';
 
 // ── API helpers ───────────────────────────────────────────────────────────
 
@@ -165,6 +166,14 @@ export const SellerDashboardScreen: React.FC = () => {
     queryFn: getUnreadTotal,
     enabled: !!user,
     staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+
+  const { data: toShip = 0 } = useQuery({
+    queryKey: ['orders', 'seller'],
+    queryFn: ordersAPI.sellerList,
+    select: (d) => d.toShip,
+    enabled: !!user,
     refetchInterval: 60_000,
   });
 
@@ -366,6 +375,13 @@ export const SellerDashboardScreen: React.FC = () => {
         <View>
           <Text style={styles.sectionLabel}>Pick up where you left off</Text>
           <View style={{ gap: 10 }}>
+            <ActionRow
+              icon={<Package size={20} color={Colors.orange} strokeWidth={2} />}
+              title="Orders"
+              sub={toShip > 0 ? `${toShip} waiting to be shipped` : 'Nothing waiting to ship'}
+              badge={toShip}
+              onPress={() => navigation.navigate('SellerOrders')}
+            />
             <ActionRow
               icon={<MessageCircle size={20} color={Colors.orange} strokeWidth={2} />}
               title="Reply to your buyers"

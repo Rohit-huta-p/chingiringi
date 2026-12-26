@@ -1,6 +1,6 @@
 # In-app payments: how to replace "Chat to buy" quickly
 
-Analysis date: 24 December 2026. Based on the code at commit `db1a181` and on web research.
+Analysis date: 24 December 2026. Later decisions (Razorpay, seller ships, 7% commission, no returns) are reflected in `Checkout_Setup.md`, not here. Based on the code at commit `db1a181` and on web research.
 
 ## 1. Recommendation
 

@@ -48,6 +48,11 @@ import { GoLiveTabScreen } from '../screens/Seller/GoLiveTabScreen';
 import { MyStoreScreen } from '../screens/Seller/MyStoreScreen';
 import { SellerProfileTabScreen } from '../screens/Seller/SellerProfileTabScreen';
 import { BroadcasterScreen } from '../screens/Live/BroadcasterScreen';
+import { CheckoutScreen } from '../screens/Orders/CheckoutScreen';
+import { OrderDetailScreen } from '../screens/Orders/OrderDetailScreen';
+import { MyOrdersScreen, SellerOrdersScreen } from '../screens/Orders/OrderListScreens';
+import { MyAddressScreen } from '../screens/Dashboard/MyAddressScreen';
+import { AddEditAddressScreen } from '../screens/Dashboard/AddEditAddressScreen';
 
 // ─── Tab icon map ──────────────────────────────────────────────────────────
 const SELLER_TAB_ICON_MAP: Record<string, React.ComponentType<any>> = {
@@ -178,6 +183,12 @@ export default function SellerTabNavigator() {
         <Stack.Screen name="Notifications"      component={NotificationsScreen} />
         <Stack.Screen name="Chat"               component={ChatScreen} />
         <Stack.Screen name="ProductDetail"      component={MobileProductDetailScreen} />
+        <Stack.Screen name="SellerOrders" component={SellerOrdersScreen} />
+        <Stack.Screen name="Checkout" component={CheckoutScreen} />
+        <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
+        <Stack.Screen name="MyOrders" component={MyOrdersScreen} />
+        <Stack.Screen name="MyAddress" component={MyAddressScreen} />
+        <Stack.Screen name="AddEditAddress" component={AddEditAddressScreen} />
         <Stack.Screen name="About"              component={MobileAboutScreen} />
         <Stack.Screen name="MyVideos"           component={MyVideosScreen} />
         <Stack.Screen name="BlockedAccounts"    component={BlockedAccountsScreen} />

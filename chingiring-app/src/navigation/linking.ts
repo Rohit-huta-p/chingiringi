@@ -114,6 +114,10 @@ export const linking: LinkingOptions<ReactNavigation.RootParamList> = {
       MyAddress:          'addresses',
       AddEditAddress:     'addresses/edit',
       TransactionHistory: 'transactions',
+      Checkout:           'checkout/:productId',
+      MyOrders:           'orders',
+      OrderDetail:        { path: 'orders/:orderId', stringify: { autoPay: dropFromUrl } },
+      SellerOrders:       'seller/orders',
       StoreDetail: {
         // `store` is a full object passed via JS navigation for instant render;
         // strip it from the URL (else it stringifies to `[object Object]`).
