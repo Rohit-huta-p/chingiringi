@@ -1,0 +1,75 @@
+#!/bin/zsh
+
+# ------------------------------------------------------------------------------
+# Xcode Cloud — post-clone hook for the Chingiringi Expo (React Native) app.
+#
+# WHY THIS EXISTS
+#   The native `ios/` project is intentionally NOT committed — it is gitignored
+#   and regenerated from app.json + config plugins by `expo prebuild` (Continuous
+#   Native Generation). So a fresh Xcode Cloud clone has no
+#   `chingiring-app/ios/Chingiringi.xcworkspace` to open, and the build fails with
+#   "Workspace Chingiringi.xcworkspace does not exist". This script runs right
+#   after the clone and BEFORE Xcode Cloud resolves CocoaPods / builds, and it
+#   generates that workspace (applying our patch-package + config-plugin fixes).
+#
+# PLACEMENT
+#   Xcode Cloud looks for `ci_scripts/` next to the project/workspace it builds —
+#   i.e. inside `ios/`. `ios/` is gitignored, so ONLY this `ci_scripts/` subpath
+#   is un-ignored (see chingiring-app/.gitignore). `expo prebuild` below then
+#   generates the rest of `ios/` around this folder.
+# ------------------------------------------------------------------------------
+
+set -e
+
+# CocoaPods and some Ruby tooling crash without a UTF-8 locale, which CI images
+# frequently leave unset (surfaces as a `String#unicode_normalize` error during
+# `pod install`). Pin it up front.
+export LANG=en_US.UTF-8
+export LC_ALL=en_US.UTF-8
+
+echo "▸ ci_post_clone: preparing the Expo native iOS project"
+
+# 1. Node — not preinstalled on the Xcode Cloud image. Pin to Node 20 LTS and
+#    resolve its bin via brew (the Homebrew prefix differs by runner).
+export HOMEBREW_NO_AUTO_UPDATE=1
+brew install node@20
+export PATH="$(brew --prefix node@20)/bin:$PATH"
+echo "▸ node $(node -v), npm $(npm -v)"
+
+# 2. Install JS deps from the Expo app root (this repo is a monorepo:
+#    backend/ + chingiring-app/). We install with --ignore-scripts and apply
+#    patches ourselves: the `postinstall-postinstall` helper (a patch-package
+#    companion) shells out to `yarn run postinstall` whenever it finds yarn on
+#    PATH, which is unreliable on a CI image — so we skip lifecycle scripts and
+#    run patch-package directly. This applies
+#    patches/@api.video+react-native-livestream (portrait broadcast + the
+#    New-Architecture GO-LIVE crash fix), which MUST be in node_modules before
+#    prebuild generates the native project.
+cd "$CI_PRIMARY_REPOSITORY_PATH/chingiring-app"
+npm ci --ignore-scripts
+npx patch-package
+
+# 3. Generate ios/ (and run ./plugins/withIosBuildFixes — the HaishinKit / Swift
+#    build fix). --clean forces a fresh, complete project: on a clean Xcode Cloud
+#    clone this folder holds only ci_scripts/, and --clean guarantees prebuild
+#    regenerates the workspace instead of mistaking that for an existing build.
+#    (It deletes ios/ first, including this script — harmless: the script is already
+#    running, and git restores it on the next clone.) CI=1 normalizes Xcode Cloud's
+#    own uppercase CI value, which has tripped Expo's non-interactive parsing.
+export CI=1
+npx expo prebuild --platform ios --no-install --clean
+
+# 4. CocoaPods — ships on recent Xcode Cloud images; install via Homebrew if not
+#    (brew keeps `pod` on PATH, unlike a --user-install gem on system Ruby).
+if ! command -v pod > /dev/null 2>&1; then
+  brew install cocoapods
+fi
+cd ios
+pod install
+
+# 5. The Xcode "Bundle React Native code and images" phase runs later, inside
+#    xcodebuild, where the env set above no longer applies. Persist a normalized
+#    CI value so Metro / `expo export:embed` doesn't choke on the uppercase one.
+echo "export CI=1" >> .xcode.env.local
+
+echo "▸ ci_post_clone: Chingiringi.xcworkspace is ready"
