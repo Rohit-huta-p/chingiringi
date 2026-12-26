@@ -6,6 +6,7 @@ import * as mux from '../../services/muxVideo.js';
 import StreamReport from './streamReportModel.js';
 import VideoBlock from '../videos/videoBlockModel.js';
 import { liveDisabled, liveGateMessage } from '../../services/featureGate.js';
+import { getLiveQuota, quotaLimitMessage } from '../../services/liveQuota.js';
 
 // Live video is Mux (RTMP ingest → HLS playback). The Mux helpers live in
 // services/muxVideo.js and reuse the same Basic-auth token as the VOD provider.
@@ -121,8 +122,26 @@ export const createStream = async (req, res) => {
     );
   }
 
-  // Create a Mux live stream (RTMP ingest + HLS playback).
-  const live = await mux.createLiveStream({ passthrough: String(store._id) });
+  // Daily / monthly go-live quota (cost control). Derived from the seller's own
+  // past streams (services/liveQuota.js) and checked before the billable Mux
+  // createLiveStream call, so an over-quota seller never mints a live stream.
+  const quota = await getLiveQuota(req.user._id);
+  if (!quota.canGoLive) {
+    res.status(403);
+    throw new Error(quotaLimitMessage(quota));
+  }
+
+  // Create a Mux live stream (RTMP ingest + HLS playback). max_continuous_duration
+  // caps this single ingest session at the seller's remaining daily seconds — a
+  // best-effort provider-side backstop (it resets if the encoder reconnects; the
+  // real enforcement is this gate on the next start + the client countdown).
+  const live = await mux.createLiveStream({
+    passthrough: String(store._id),
+    // +60s grace so Mux's hard cut lands AFTER the client's own countdown ends the
+    // stream cleanly — Mux is the backstop, not the primary cutoff. (Its cap also
+    // resets on reconnect, so it stays best-effort regardless; see muxVideo.js.)
+    maxContinuousDuration: quota.remainingSecondsToday + 60,
+  });
 
   // Persist the stream doc
   // productIds (from GoLiveModal's "Feature Products" picker) — cap matches
@@ -149,6 +168,10 @@ export const createStream = async (req, res) => {
     status: 'success',
     data: {
       streamId:    stream._id,
+      // Go-live quota snapshot — seeds the Broadcaster countdown + any
+      // "time left today" UI without a second round-trip.
+      remainingSecondsToday: quota.remainingSecondsToday,
+      dailyLimitSeconds:     quota.dailyLimit,
       // Broadcaster RTMP credentials — consumed by the native publisher (M3).
       rtmpUrl:     live.rtmpsUrl,
       streamKey:   live.streamKey,
@@ -457,6 +480,17 @@ export const getMyStreams = async (req, res) => {
   await attachLeadsGenerated(streams);
 
   res.status(200).json({ status: 'success', data: { streams } });
+};
+
+/**
+ * GET /api/streams/quota
+ * Authenticated — the caller's live-streaming quota for today + this month.
+ * Powers the "Lives left" UI (Go Live tab, Dashboard) and the Broadcaster
+ * countdown. Single source of truth; createStream enforces the same numbers.
+ */
+export const getQuota = async (req, res) => {
+  const quota = await getLiveQuota(req.user._id);
+  res.status(200).json({ status: 'success', data: { quota } });
 };
 
 // ── Report a live stream ───────────────────────────────────────────────────
