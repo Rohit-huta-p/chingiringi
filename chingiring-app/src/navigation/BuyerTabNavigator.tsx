@@ -61,6 +61,9 @@ import { BlockedAccountsScreen } from '../screens/Dashboard/BlockedAccountsScree
 import { CategoryProductsScreen } from '../screens/Dashboard/CategoryProductsScreen';
 import { LoginScreen } from '../screens/Auth/LoginScreen';
 import { SignupScreen } from '../screens/Auth/SignupScreen';
+import { CheckoutScreen } from '../screens/Orders/CheckoutScreen';
+import { OrderDetailScreen } from '../screens/Orders/OrderDetailScreen';
+import { MyOrdersScreen } from '../screens/Orders/OrderListScreens';
 
 // ─── Tab icon map ──────────────────────────────────────────────────────────
 // NOTE: the tab *route names* are intentionally kept ('Videos' | 'Stores' |
@@ -185,6 +188,9 @@ export default function BuyerTabNavigator() {
         <Stack.Screen name="Notifications"     component={NotificationsScreen} />
         <Stack.Screen name="Messages"          component={MessagesScreen} />
         <Stack.Screen name="Chat"              component={ChatScreen} />
+        <Stack.Screen name="Checkout" component={CheckoutScreen} />
+        <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
+        <Stack.Screen name="MyOrders" component={MyOrdersScreen} />
         <Stack.Screen name="About"             component={MobileAboutScreen} />
         <Stack.Screen name="BuyerOnboarding"   component={BuyerOnboardingScreen} />
         <Stack.Screen name="ViewerScreen"      component={ViewerScreen} />

@@ -66,6 +66,14 @@ export function buildTemplate(type, data) {
         body: `${data.name || 'Someone'} commented: “${snippet}${String(data.text || '').length > 60 ? '…' : ''}”`,
       };
     }
+    case 'order_placed':
+      return { title: 'Order placed ✅', body: `Your payment of ₹${data.amount} for ${data.product} was received.` };
+    case 'order_received':
+      return { title: 'New order received 🛍️', body: `${data.product} — ₹${data.amount}. Please ship it soon.` };
+    case 'order_shipped':
+      return { title: 'Order shipped 📦', body: `${data.product} is on its way.` };
+    case 'order_delivered':
+      return { title: 'Order delivered', body: `${data.product} was marked as delivered.` };
     default:
       throw new Error(`Unknown notification type: ${type}`);
   }

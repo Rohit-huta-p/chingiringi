@@ -107,6 +107,11 @@ const productSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    // Admin approval for in-app checkout. Sellers can't set it themselves.
+    sellable: {
+      type: Boolean,
+      default: false,
+    },
     // Optional store association — products without storeId are platform-wide
     // (admin-created; visible only in the main catalogue, not on any store profile).
     // Set automatically to the seller's own store on POST /api/products/mine; admin

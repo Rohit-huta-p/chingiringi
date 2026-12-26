@@ -1,4 +1,6 @@
 import Product from './productModel.js';
+import { purchaseBlocker } from '../orders/purchasable.js';
+import { loadCheckoutConfig, isCheckoutReady } from '../payments/checkoutService.js';
 import Store from '../stores/storeModel.js';
 import { merchantFromUrl } from '../../utils/merchant.js';
 import { buildSearchPipeline } from './searchPipeline.js';
@@ -175,6 +177,13 @@ export const getProduct = async (req, res) => {
       .lean();
     if (store) product.store = store;
   }
+
+  // Whether the app should offer in-app checkout for this product.
+  const checkout = await loadCheckoutConfig();
+  const fullStore = product.storeId
+    ? await Store.findById(product.storeId).select('isActive ownerId').lean()
+    : null;
+  product.canCheckout = isCheckoutReady(checkout) && !purchaseBlocker(product, fullStore);
 
   res.status(200).json({ status: 'success', data: { product } });
 };

@@ -58,6 +58,14 @@ const adminSettingsSchema = new mongoose.Schema(
     // flip this to roll back without touching code.
     payoutProvider: { type: String, enum: ['razorpay', 'cashfree'], default: 'cashfree' },
 
+    // ── Store checkout (collecting payments) ──────────────────────────────
+    // Off until the admin switches it on and all three values are set.
+    checkoutEnabled:         { type: Boolean, default: false },
+    razorpayPgKeyId:         { type: String, default: '', trim: true },
+    razorpayPgKeySecret:     { type: String, default: '', trim: true },
+    razorpayPgWebhookSecret: { type: String, default: '', trim: true },
+    commissionPercent:       { type: Number, default: 7, min: 0, max: 100 },
+
     // ── Instant-on-tap payout cap ─────────────────────────────────────────
     // A user's Withdraw tap pays out instantly while their running total for
     // the day stays within the cap (soft fraud limit); over-cap requests fall

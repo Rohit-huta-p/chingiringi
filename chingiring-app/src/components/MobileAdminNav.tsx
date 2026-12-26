@@ -3,8 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import {
   LayoutDashboard, Wallet, CreditCard, Users, Package, Store,
-  Image as ImageIcon, Ticket, PlaySquare, Search, ShieldCheck,
-} from 'lucide-react-native';
+  Image as ImageIcon, Ticket, PlaySquare, Search, ShieldCheck, ShoppingBag } from 'lucide-react-native';
 import { useAuthStore } from '../store';
 import { Colors, Fonts } from '../constants/theme';
 
@@ -17,6 +16,7 @@ export const ADMIN_NAV_ITEMS = [
   { key: 'AdminWalletOps',    label: 'Wallet Ops', icon: Wallet },
   { key: 'AdminWithdrawals',  label: 'Payouts',    icon: CreditCard },
   { key: 'AdminUsers',        label: 'Users',      icon: Users },
+  { key: 'AdminOrders',       label: 'Orders',     icon: ShoppingBag },
   { key: 'AdminAllProducts',  label: 'Products',   icon: Package },
   { key: 'AdminStores',              label: 'Stores',        icon: Store },
   { key: 'AdminStoreVerifications', label: 'Verifications', icon: ShieldCheck },

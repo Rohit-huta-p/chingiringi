@@ -109,6 +109,7 @@ function ProductDetailMobile({
   onBack,
   onShare,
   onBuy,
+  canCheckout,
   canBuy,
   canChat,
   onChatToBuy,
@@ -123,6 +124,8 @@ function ProductDetailMobile({
   onBack: () => void;
   onShare: () => void;
   onBuy: () => void;
+  /** Payment happens in the app (no outside buy link). */
+  canCheckout?: boolean;
   canBuy: boolean;
   canChat?: boolean;
   onChatToBuy?: () => void;
@@ -286,7 +289,9 @@ function ProductDetailMobile({
                   {product.store.isVerified ? <CheckCircle size={14} color={Colors.primary} /> : null}
                 </View>
                 <Text style={pStyles.m2}>
-                  {canBuy
+                  {canCheckout
+                    ? 'Pay in the app — the seller ships your order.'
+                    : canBuy
                     ? 'Buy via the seller’s link — you complete the purchase there.'
                     : canChat
                     ? 'Chat to buy — message the seller in-app to place your order.'
@@ -437,7 +442,7 @@ function ProductDetailMobile({
       {/* Sticky bottom CTA — Buy Now primary; Share secondary (Direction A) */}
       <View style={pStyles.ctaBar}>
         <View style={pStyles.ctaRow}>
-          {canBuy ? (
+          {canBuy || canCheckout ? (
             <>
               <TouchableOpacity activeOpacity={0.85} onPress={onBuy} style={[pStyles.ctaWrap, { flex: 1 }]}>
                 <LinearGradient
@@ -449,6 +454,11 @@ function ProductDetailMobile({
                   <Text style={pStyles.ctaText}>Buy Now →</Text>
                 </LinearGradient>
               </TouchableOpacity>
+              {canCheckout && canChat ? (
+                <TouchableOpacity activeOpacity={0.85} onPress={onChatToBuy} style={pStyles.buyBtn}>
+                  <Text style={pStyles.buyBtnText}>Ask</Text>
+                </TouchableOpacity>
+              ) : null}
               <TouchableOpacity activeOpacity={0.85} onPress={onShare} style={pStyles.buyBtn}>
                 <Text style={pStyles.buyBtnText}>Share</Text>
               </TouchableOpacity>
@@ -543,7 +553,12 @@ export const MobileProductDetailScreen = () => {
     const { data: shareQuotaRes } = useQuery({ queryKey: ['shareQuota'], queryFn: sharesAPI.getQuota });
     // Buy Now — opens the product's buy/affiliate link (only shown when set).
     const buyUrl: string | undefined = productForView?.affiliateUrl;
+    const canCheckout = !buyUrl && !!productForView?.canCheckout;
     const handleBuy = async () => {
+      if (canCheckout) {
+        (navigation as any).navigate('Checkout', { productId: productForView._id });
+        return;
+      }
       if (!buyUrl) return;
       try { await Linking.openURL(buyUrl); }
       catch { Alert.alert('Error', 'Could not open the link.'); }
@@ -585,6 +600,7 @@ export const MobileProductDetailScreen = () => {
           onShare={() => requireAuth(() => { canShare && setShareOpen(true); }, { title: 'Sign in to share & earn', subtitle: 'Earn CR when friends buy via your link.', icon: 'share' })}
           onBuy={() => requireAuth(handleBuy, { title: 'Sign in to buy', subtitle: 'Track your cashback and purchase history.', icon: 'cart' })}
           canBuy={!!buyUrl}
+          canCheckout={canCheckout}
           canChat={canChatToBuy}
           onChatToBuy={() => requireAuth(handleChatToBuy, { title: 'Sign in to chat', subtitle: 'Message the seller to place your order.', icon: 'cart' })}
           reviews={reviews}

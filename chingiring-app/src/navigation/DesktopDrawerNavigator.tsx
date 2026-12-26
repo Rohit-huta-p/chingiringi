@@ -25,6 +25,9 @@ import { AboutScreen } from '../screens/Dashboard/AboutScreen';
 import { ViewerScreen } from '../screens/Live/ViewerScreen';
 import { SellerProfileScreen } from '../screens/Seller/SellerProfileScreen';
 import { useUIStore } from '../store/uiStore';
+import { CheckoutScreen } from '../screens/Orders/CheckoutScreen';
+import { OrderDetailScreen } from '../screens/Orders/OrderDetailScreen';
+import { MyOrdersScreen } from '../screens/Orders/OrderListScreens';
 
 const Drawer = createDrawerNavigator();
 
@@ -62,6 +65,9 @@ export default function DesktopDrawerNavigator() {
       <Drawer.Screen name="OfflineStores" component={OfflineStoresScreen} />
       <Drawer.Screen name="Notifications" component={NotificationsScreen} />
       <Drawer.Screen name="Settings" component={SettingsScreen} />
+      <Drawer.Screen name="Checkout" component={CheckoutScreen} />
+      <Drawer.Screen name="OrderDetail" component={OrderDetailScreen} />
+      <Drawer.Screen name="MyOrders" component={MyOrdersScreen} />
       <Drawer.Screen name="About" component={AboutScreen} />
       <Drawer.Screen name="Profile" component={ProfileScreen} />
       <Drawer.Screen name="EditProfile" component={EditProfileScreen} />

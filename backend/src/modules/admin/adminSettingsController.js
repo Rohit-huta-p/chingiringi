@@ -24,6 +24,12 @@ function presentSettings(doc) {
   s.cashfreeWebhookConfigured = !!cfWebhook;
   s.cashfreeWebhookSecretMasked = cfWebhook ? `••••••••${cfWebhook.slice(-4)}` : '';
   delete s.cashfreeWebhookSecret;
+
+  // Store checkout secrets: report only whether each is set.
+  s.razorpayPgSecretConfigured = !!s.razorpayPgKeySecret;
+  s.razorpayPgWebhookConfigured = !!s.razorpayPgWebhookSecret;
+  delete s.razorpayPgKeySecret;
+  delete s.razorpayPgWebhookSecret;
   return s;
 }
 
@@ -59,6 +65,9 @@ export const updateSettings = async (req, res) => {
     'payoutProvider',
     'instantPayoutEnabled',
     'instantPayoutCapRupees',
+    'checkoutEnabled',
+    'razorpayPgKeyId',
+    'commissionPercent',
   ];
   const updates = {};
   for (const k of ALLOWED) if (req.body[k] !== undefined) updates[k] = req.body[k];
@@ -80,6 +89,19 @@ export const updateSettings = async (req, res) => {
   }
   if (typeof req.body.cashfreeWebhookSecret === 'string' && req.body.cashfreeWebhookSecret.trim()) {
     updates.cashfreeWebhookSecret = req.body.cashfreeWebhookSecret.trim();
+  }
+
+  // Write-only, like the other secrets: a blank value keeps the stored one.
+  for (const key of ['razorpayPgKeySecret', 'razorpayPgWebhookSecret']) {
+    if (typeof req.body[key] === 'string' && req.body[key].trim()) updates[key] = req.body[key].trim();
+  }
+  if (updates.commissionPercent !== undefined) {
+    const n = Number(updates.commissionPercent);
+    if (!Number.isFinite(n) || n < 0 || n > 100) {
+      res.status(400);
+      throw new Error('commissionPercent must be between 0 and 100');
+    }
+    updates.commissionPercent = n;
   }
 
   if (updates.instantPayoutCapRupees !== undefined) {

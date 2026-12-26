@@ -17,6 +17,7 @@ import { couponAdminRouter } from '../coupons/couponRoutes.js';
 import { getAdminBanners } from '../banners/bannerController.js';
 import { getAllProductsAdmin } from '../products/productController.js';
 import { getAllStoresAdmin } from '../stores/storeController.js';
+import { orderAdminRouter } from '../orders/orderRoutes.js';
 import { protect } from '../../middleware/authMiddleware.js';
 import { admin } from '../../middleware/adminMiddleware.js';
 
@@ -35,6 +36,9 @@ router.get('/stores', getAllStoresAdmin);
 
 // Banners (admin — returns all including inactive)
 router.get('/banners', getAdminBanners);
+
+// Orders + seller settlement bookkeeping
+router.use('/orders', orderAdminRouter);
 
 // Coupons CRUD + usage analytics
 router.use('/coupons', couponAdminRouter);
