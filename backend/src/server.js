@@ -1,19 +1,21 @@
 import { createServer } from 'http';
 import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
 import app from './app.js';
 import connectDB from './config/db.js';
 import User from './modules/users/userModel.js';
 import { attachStreamSocket } from './modules/streams/streamSocket.js';
 import { attachChatSocket } from './modules/chat/chatSocket.js';
 
-// Connect to MongoDB
-connectDB();
-
 const PORT = process.env.PORT || 5000;
 
 // ── HTTP + Socket.io ────────────────────────────────────────────────────────
 const httpServer = createServer(app);
+// Load balancers reuse idle connections (AWS ALB: up to 60 s). Node's 5 s default
+// closes them first and the balancer answers 502, so keep ours open longer.
+httpServer.keepAliveTimeout = 65_000;
+httpServer.headersTimeout = 66_000;
 
 export const io = new Server(httpServer, {
   cors: { origin: '*', methods: ['GET', 'POST'] },
@@ -69,9 +71,30 @@ chatNs.use(async (socket, next) => {
 attachChatSocket(chatNs);
 
 // ── Start server ────────────────────────────────────────────────────────────
-httpServer.listen(PORT, () => {
-  console.log(`Server running in ${process.env.NODE_ENV} mode on port ${PORT}`);
+// Listen only once MongoDB is up: a deploy with a bad URI or a blocked IP then
+// never passes its health check, and the old version keeps serving.
+connectDB().then(() => {
+  httpServer.listen(PORT, () => {
+    console.log(`Server running in ${process.env.NODE_ENV} mode on port ${PORT}`);
+  });
 });
+
+// ── Graceful shutdown ───────────────────────────────────────────────────────
+// The host sends SIGTERM before it replaces an instance.
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`${signal} received, shutting down`);
+  setTimeout(() => process.exit(1), 10_000).unref(); // if a connection won't drain
+  // Drops sockets (clients reconnect to the new instance) and stops the HTTP server.
+  io.close(async () => {
+    await mongoose.disconnect();
+    process.exit(0);
+  });
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 process.on('unhandledRejection', (err) => {
   console.log('UNHANDLED REJECTION! 💥 Shutting down...');
