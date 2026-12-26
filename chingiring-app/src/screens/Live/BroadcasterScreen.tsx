@@ -66,6 +66,8 @@ import {
 } from 'lucide-react-native';
 import { Colors, Fonts } from '../../constants/theme';
 import { endStream, markStreamLive, abortStream, getStream, updateStreamProducts, type StreamProductLite } from '../../api/streams';
+import { useQueryClient } from '@tanstack/react-query';
+import { LIVE_QUOTA_QUERY_KEY } from '../../hooks/useLiveQuota';
 import { FeatureProductsSheet } from './FeatureProductsSheet';
 import { useSocket, LiveChatMsg, PinnedMsg } from '../../hooks/useSocket';
 // Platform-resolved: the native RTMP publisher on iOS/Android, `null` on web
@@ -264,12 +266,18 @@ const StreamSummaryOverlay: React.FC<{
   peakViewers: number;
   heartsCount: number;
   messagesCount: number;
+  note?: string;
   onShareReplay: () => void;
   onDone: () => void;
-}> = ({ duration, peakViewers, heartsCount, messagesCount, onShareReplay, onDone }) => (
+}> = ({ duration, peakViewers, heartsCount, messagesCount, note, onShareReplay, onDone }) => (
   <View style={endedStyles.overlay}>
     <View style={endedStyles.card}>
       <Text style={endedStyles.title}>Stream Ended</Text>
+      {note ? (
+        <Text style={{ color: 'rgba(255,255,255,0.78)', fontSize: 13, fontFamily: Fonts.regular, textAlign: 'center', marginTop: 2, marginBottom: 6 }}>
+          {note}
+        </Text>
+      ) : null}
 
       <StatRow Icon={Clock} label="Duration" value={duration} />
       <StatRow Icon={Eye} label="Peak Viewers" value={peakViewers.toLocaleString('en-IN')} />
@@ -294,8 +302,15 @@ export const BroadcasterScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
+  const queryClient = useQueryClient();
 
-  const { streamId, title, rtmpUrl, streamKey } = route.params ?? {};
+  const { streamId, title, rtmpUrl, streamKey, remainingSecondsToday } = route.params ?? {};
+  // Daily-allowance countdown budget. remainingSecondsToday (seeded by GoLiveModal
+  // from the createStream response) is how much of today's live time was left when
+  // this stream started; the live-elapsed `seconds` below counts it down. null when
+  // the param is absent (older entry) → no countdown + no auto-end (server/Mux cap).
+  const dailyBudgetSeconds: number | null =
+    typeof remainingSecondsToday === 'number' ? remainingSecondsToday : null;
 
   const liveRef = useRef<any>(null);
   const startedRef = useRef(false);
@@ -313,6 +328,9 @@ export const BroadcasterScreen: React.FC = () => {
   // can see the real cause without native logs).
   const [connErr, setConnErr] = useState<string>('');
   const endedRef = useRef(false); // true once we've ended/aborted (avoid double-end on unmount)
+  const autoEndedRef = useRef(false);     // true once the daily-limit auto-end has fired (fire once)
+  const dailyLimitHitRef = useRef(false); // true when the stream ended because today's allowance ran out
+  const deadlineRef = useRef<number | null>(null); // wall-clock ms when today's allowance runs out (set on first 'live')
 
   // Ingest transport (see RTMPS_FIRST). `ingestModeRef` picks the URL for the next
   // attempt; `fallbackAvailableRef` is true only during an initial connect (and a
@@ -496,9 +514,15 @@ export const BroadcasterScreen: React.FC = () => {
     firstFailRef.current = '';
     console.log('[live] connected via', ingestModeRef.current);
     wasLiveRef.current = true;
+    // Anchor the daily-allowance deadline to wall-clock on the FIRST connect (not a
+    // reconnect) — matches the server's startedAt→endedAt accounting and can't drift
+    // like a tick counter. A mid-stream reconnect keeps the original deadline.
+    if (dailyBudgetSeconds !== null && deadlineRef.current === null) {
+      deadlineRef.current = Date.now() + dailyBudgetSeconds * 1000;
+    }
     setConnState('live');
     if (streamId) markStreamLive(streamId).catch(() => { });
-  }, [streamId]);
+  }, [streamId, dailyBudgetSeconds]);
 
   // Auto-start once the native view is mounted and camera is granted (give the
   // native surface a beat to lay out before we kick the RTMP session).
@@ -612,6 +636,9 @@ export const BroadcasterScreen: React.FC = () => {
         // it doesn't linger as a phantom / failed "past stream".
         if (wasLiveRef.current) await endStream(streamId);
         else await abortStream(streamId);
+        // Refresh the seller's quota so Go Live / Dashboard reflect the airtime
+        // just spent (those tabs stay mounted, so focus-refetch alone won't).
+        queryClient.invalidateQueries({ queryKey: LIVE_QUOTA_QUERY_KEY });
       }
     } catch {
       // Ignore — stream may have already ended or lost connection
@@ -625,7 +652,23 @@ export const BroadcasterScreen: React.FC = () => {
         navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'MainTabs' }] }));
       }
     }
-  }, [streamId, navigation]);
+  }, [streamId, navigation, queryClient]);
+
+  // Daily live-time cutoff: when live-elapsed time reaches the allowance this
+  // stream started with, end it automatically (same path as tapping End). The
+  // server gate + Mux cap are the backstops; this is the in-app, visible one.
+  useEffect(() => {
+    if (dailyBudgetSeconds === null || deadlineRef.current === null) return;
+    if (endedRef.current || autoEndedRef.current) return;
+    // Wall-clock, not the tick counter: a throttled/backgrounded interval or a
+    // reconnect gap can't buy extra airtime. Re-checked on each live tick (seconds)
+    // and on any connState change (e.g. Mux cut the ingest → onDisconnect).
+    if (Date.now() >= deadlineRef.current) {
+      autoEndedRef.current = true;
+      dailyLimitHitRef.current = true;
+      handleConfirmEnd();
+    }
+  }, [seconds, connState, dailyBudgetSeconds, handleConfirmEnd]);
 
   const handleDone = useCallback(() => {
     navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'MainTabs' }] }));
@@ -723,6 +766,18 @@ export const BroadcasterScreen: React.FC = () => {
                 {viewerCount.toLocaleString('en-IN')} watching
               </Text>
               <Text style={styles.duration}>{formatDuration(seconds)}</Text>
+              {connState === 'live' && deadlineRef.current !== null && (() => {
+                const dl = deadlineRef.current;
+                if (dl === null) return null;
+                const left = Math.max(0, Math.ceil((dl - Date.now()) / 1000));
+                const tone = left <= 60 ? styles.quotaPillDanger : left <= 300 ? styles.quotaPillWarn : null;
+                return (
+                  <View style={[styles.quotaPill, tone]}>
+                    <Clock size={11} color="#fff" strokeWidth={2.4} />
+                    <Text style={styles.quotaPillText}>{formatDuration(left)} left</Text>
+                  </View>
+                );
+              })()}
             </View>
 
             <Pressable
@@ -926,6 +981,7 @@ export const BroadcasterScreen: React.FC = () => {
           peakViewers={peakViewers}
           heartsCount={heartsCount}
           messagesCount={messagesCount}
+          note={dailyLimitHitRef.current ? 'Your daily live limit was reached, so the stream ended.' : undefined}
           onShareReplay={handleShareReplay}
           onDone={handleDone}
         />
@@ -983,6 +1039,15 @@ const styles = StyleSheet.create({
     paddingVertical: 4, paddingHorizontal: 10,
   },
   liveBadgeText: { color: '#fff', fontSize: 13, fontFamily: Fonts.bold },
+  // Daily-allowance countdown pill in the live HUD — amber ≤5 min, red ≤1 min.
+  quotaPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 11,
+    paddingVertical: 3, paddingHorizontal: 8, marginLeft: 8,
+  },
+  quotaPillWarn: { backgroundColor: 'rgba(234,88,12,0.82)' },
+  quotaPillDanger: { backgroundColor: 'rgba(220,38,38,0.88)' },
+  quotaPillText: { color: '#fff', fontSize: 12, fontFamily: Fonts.semiBold },
   watchingText: { color: '#fff', fontSize: 13, fontFamily: Fonts.regular, marginLeft: 8 },
   duration: { color: '#fff', fontSize: 14, fontFamily: Fonts.bold, marginLeft: 8 },
   iconBtn: {

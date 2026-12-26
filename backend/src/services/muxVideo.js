@@ -119,7 +119,7 @@ export function livePlaybackUrl(playbackId) {
  * Create a Mux live stream. Returns { id, streamKey, playbackId, rtmpsUrl }.
  * latencyMode 'low' ≈ 5s glass-to-glass — good for live shopping.
  */
-export async function createLiveStream({ latencyMode = 'low', reconnectWindow = 60, passthrough } = {}) {
+export async function createLiveStream({ latencyMode = 'low', reconnectWindow = 60, passthrough, maxContinuousDuration } = {}) {
   const res = await fetch(`${API}/video/v1/live-streams`, {
     method: 'POST',
     headers: { Authorization: authHeader(), 'Content-Type': 'application/json' },
@@ -128,6 +128,14 @@ export async function createLiveStream({ latencyMode = 'low', reconnectWindow = 
       new_asset_settings: { playback_policy: ['public'] },
       latency_mode: latencyMode,
       reconnect_window: reconnectWindow,
+      // Cost cap: Mux ends THIS ingest session after this many seconds (allowed
+      // 60–43200). We pass the seller's remaining daily allowance. NOTE: it
+      // resets if the encoder reconnects within the reconnect window, so it is a
+      // best-effort per-session backstop, NOT an airtight daily cap — the real
+      // enforcement is the createStream gate (next start) + the client countdown.
+      ...(maxContinuousDuration
+        ? { max_continuous_duration: Math.max(60, Math.min(Math.round(maxContinuousDuration), 43200)) }
+        : {}),
       ...(passthrough ? { passthrough: String(passthrough).slice(0, 255) } : {}),
     }),
   });

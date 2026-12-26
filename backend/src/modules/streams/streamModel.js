@@ -68,6 +68,9 @@ const streamSchema = new mongoose.Schema(
 // Primary query: find all live streams sorted by viewer count
 streamSchema.index({ status: 1, storeId: 1 });
 streamSchema.index({ storeId: 1 });
+// Per-seller go-live quota (services/liveQuota.js): sum of live airtime per day
+// + distinct live-days this month, scoped by owner and bounded by startedAt.
+streamSchema.index({ ownerId: 1, startedAt: 1 });
 
 const Stream = mongoose.model('Stream', streamSchema);
 
