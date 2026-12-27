@@ -119,7 +119,7 @@ export function livePlaybackUrl(playbackId) {
  * Create a Mux live stream. Returns { id, streamKey, playbackId, rtmpsUrl }.
  * latencyMode 'low' ≈ 5s glass-to-glass — good for live shopping.
  */
-export async function createLiveStream({ latencyMode = 'low', reconnectWindow = 60, passthrough } = {}) {
+export async function createLiveStream({ latencyMode = 'low', reconnectWindow = 60, passthrough, maxContinuousDuration } = {}) {
   const res = await fetch(`${API}/video/v1/live-streams`, {
     method: 'POST',
     headers: { Authorization: authHeader(), 'Content-Type': 'application/json' },
@@ -128,6 +128,14 @@ export async function createLiveStream({ latencyMode = 'low', reconnectWindow = 
       new_asset_settings: { playback_policy: ['public'] },
       latency_mode: latencyMode,
       reconnect_window: reconnectWindow,
+      // Cost cap: Mux ends THIS ingest session after this many seconds (allowed
+      // 60–43200). We pass the seller's remaining daily allowance. NOTE: it
+      // resets if the encoder reconnects within the reconnect window, so it is a
+      // best-effort per-session backstop, NOT an airtight daily cap — the real
+      // enforcement is the createStream gate (next start) + the client countdown.
+      ...(maxContinuousDuration
+        ? { max_continuous_duration: Math.max(60, Math.min(Math.round(maxContinuousDuration), 43200)) }
+        : {}),
       ...(passthrough ? { passthrough: String(passthrough).slice(0, 255) } : {}),
     }),
   });
@@ -144,24 +152,42 @@ export async function createLiveStream({ latencyMode = 'low', reconnectWindow = 
   };
 }
 
-/** Signal a broadcast finished (finalizes the recording). Best-effort. */
-export async function completeLiveStream(liveStreamId) {
+// Live-state calls are made inside requests and on a timer, so none may hang.
+const MUX_TIMEOUT_MS = 10_000;
+
+/**
+ * Disable a live stream: Mux drops the encoder, ends the recording and refuses
+ * the stream key from then on. False when Mux didn't confirm.
+ */
+export async function disableLiveStream(liveStreamId) {
   if (!liveStreamId) return false;
-  const res = await fetch(`${API}/video/v1/live-streams/${liveStreamId}/complete`, {
+  const res = await fetch(`${API}/video/v1/live-streams/${liveStreamId}/disable`, {
     method: 'PUT',
     headers: { Authorization: authHeader() },
+    signal: AbortSignal.timeout(MUX_TIMEOUT_MS),
   });
   return res.ok;
 }
 
-/** Disable a live stream — stops accepting new RTMP connections. Best-effort. */
-export async function disableLiveStream(liveStreamId) {
-  if (!liveStreamId) return false;
-  const res = await fetch(`${API}/video/v1/live-streams/${liveStreamId}/disable`, {
-    method: 'POST',
-    headers: { Authorization: authHeader() },
-  });
-  return res.ok;
+/** Ids of the live streams Mux is receiving right now, or null if unknown. */
+export async function listActiveLiveStreams({ pageSize = 100, maxPages = 5 } = {}) {
+  const ids = [];
+  try {
+    for (let page = 1; page <= maxPages; page += 1) {
+      const res = await fetch(`${API}/video/v1/live-streams?status=active&limit=${pageSize}&page=${page}`, {
+        headers: { Authorization: authHeader() },
+        signal: AbortSignal.timeout(MUX_TIMEOUT_MS),
+      });
+      if (!res.ok) return null;
+      const json = await res.json();
+      const data = json?.data || [];
+      ids.push(...data.filter((s) => s.status === 'active').map((s) => s.id));
+      if (data.length < pageSize) break;
+    }
+    return ids;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -178,6 +204,7 @@ export async function muxLiveStatus(liveStreamId) {
   try {
     const res = await fetch(`${API}/video/v1/live-streams/${liveStreamId}`, {
       headers: { Authorization: authHeader() },
+      signal: AbortSignal.timeout(MUX_TIMEOUT_MS),
     });
     if (!res.ok) return null;
     const json = await res.json();

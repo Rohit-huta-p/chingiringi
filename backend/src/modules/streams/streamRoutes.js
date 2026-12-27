@@ -9,6 +9,7 @@ import {
   getActiveStreams,
   getStream,
   getMyStreams,
+  getQuota,
   reportStream,
 } from './streamController.js';
 import rateLimit from 'express-rate-limit';
@@ -32,6 +33,10 @@ router.get('/active', optionalProtect, getActiveStreams);
 // Authenticated — caller's own stream history. Declared before '/:id' so the
 // router doesn't treat "mine" as a stream id.
 router.get('/mine',   protect, getMyStreams);
+
+// Authenticated — the caller's live-streaming quota (today + this month).
+// Also before '/:id' so "quota" isn't parsed as a stream id.
+router.get('/quota',  protect, getQuota);
 
 // Public
 router.get('/:id',    getStream);

@@ -28,6 +28,11 @@ export interface CreateStreamResponse {
   /** Mux public playback id + HLS URL for viewers. */
   playbackId: string;
   playbackUrl: string;
+  /** Seller's remaining live seconds for today — seeds the Broadcaster countdown
+   *  so it needs no extra fetch. Optional: older backends omit it. */
+  remainingSecondsToday?: number;
+  /** The daily airtime cap in seconds (default 3600), for the countdown display. */
+  dailyLimitSeconds?: number;
 }
 
 /**
@@ -57,9 +62,22 @@ export async function endStream(streamId: string): Promise<void> {
   await apiClient.post(`/api/streams/${streamId}/end`);
 }
 
+/** Why a stream ended (backend streamModel.endReason). */
+export type StreamEndReason = 'seller' | 'limit' | 'disconnected' | 'replaced' | 'refused' | 'aborted';
+
+/** What the server says about a broadcast once its RTMP session connects. */
+export interface StreamLiveState {
+  /** 'ended' means the server closed it — the stream key no longer works. */
+  status?: 'idle' | 'live' | 'ended';
+  endReason?: StreamEndReason;
+  /** Seconds the server will let this broadcast keep running. */
+  remainingSecondsToday?: number;
+}
+
 /** Broadcaster's RTMP session connected → flip the stream idle → live. */
-export async function markStreamLive(streamId: string): Promise<void> {
-  await apiClient.post(`/api/streams/${streamId}/live`);
+export async function markStreamLive(streamId: string): Promise<StreamLiveState> {
+  const res = await apiClient.post(`/api/streams/${streamId}/live`);
+  return (res.data?.data ?? {}) as StreamLiveState;
 }
 
 /** Never went live (RTMP failed / backed out) → delete it so it isn't saved. */
@@ -123,6 +141,7 @@ export interface StreamDetail {
   _id: string;
   title: string;
   status: 'idle' | 'live' | 'ended';
+  endReason?: StreamEndReason;
   viewerCount: number;
   /** The broadcaster's user id — powers "Block this seller" in the live viewer. */
   ownerId?: string;
@@ -221,4 +240,41 @@ export function formatStreamMeta(s: StreamSummary): string {
     }
   }
   return parts.join(' · ');
+}
+
+// ── Go-live quota ────────────────────────────────────────────────────────────
+
+/**
+ * The seller's live-streaming quota (mirrors the backend computeQuota shape).
+ * Drives the "Lives left" UI + the Broadcaster countdown. Seconds are airtime.
+ */
+export interface LiveQuota {
+  /** Daily airtime cap in seconds (default 3600 = 1h). */
+  dailyLimit: number;
+  /** Distinct live-days allowed per calendar month (default 11). */
+  monthlyDayLimit: number;
+  usedSecondsToday: number;
+  remainingSecondsToday: number;
+  daysUsedThisMonth: number;
+  daysRemaining: number;
+  /** True once they've gone live today — extra streams today draw down the day's
+   *  minutes but don't cost another of the monthly days. */
+  streamedTodayAlready: boolean;
+  canGoLive: boolean;
+  blockReason: 'daily' | 'monthly' | null;
+  /** ISO — next IST midnight / 1st-of-month, for "resets in …" copy. */
+  dailyResetAt: string;
+  monthlyResetAt: string;
+  tz: string;
+}
+
+/**
+ * GET /api/streams/quota
+ * Authenticated — the caller's quota for today + this month. Throws on failure;
+ * useLiveQuota() supplies the fail-open default (the server gate is the real
+ * enforcement, so a missed fetch never lets a seller exceed).
+ */
+export async function getLiveQuota(): Promise<LiveQuota> {
+  const res = await apiClient.get('/api/streams/quota');
+  return (res.data?.data?.quota ?? res.data?.quota) as LiveQuota;
 }

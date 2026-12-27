@@ -31,6 +31,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
+import { useLiveQuota } from '../../hooks/useLiveQuota';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   UsersRound,
@@ -200,6 +201,17 @@ export const SellerDashboardScreen: React.FC = () => {
   });
   const lastStream = recentStreams[0];
 
+  // Go-live allowance — surfaced on the Stage. The fail-open default must never
+  // show as real data, so the Stage copy below is gated on quotaReady.
+  const { quota, isLoading: quotaLoading } = useLiveQuota();
+  const quotaReady = !quotaLoading;
+  const liveExhausted = quotaReady && !quota.canGoLive;
+  const minsLeftToday = Math.max(0, Math.round(quota.remainingSecondsToday / 60));
+  const allowanceText = `⏱ ${minsLeftToday} min left today · 📅 ${quota.daysRemaining} of ${quota.monthlyDayLimit} live days left`;
+  const exhaustedText = quota.blockReason === 'monthly'
+    ? `All ${quota.monthlyDayLimit} live days used this month — resets on the 1st.`
+    : 'Daily live limit reached — resets at midnight.';
+
   const firstName = (user?.name ?? '').trim().split(/\s+/)[0] || 'there';
   const greeting = () => {
     const h = new Date().getHours();
@@ -330,14 +342,16 @@ export const SellerDashboardScreen: React.FC = () => {
 
           <View style={styles.stageKicker}>
             <View style={styles.stageDot} />
-            <Text style={styles.stageKickerText}>STAGE READY</Text>
+            <Text style={styles.stageKickerText}>{liveExhausted ? 'LIMIT REACHED' : 'STAGE READY'}</Text>
           </View>
 
-          <Text style={styles.stageTitle}>You're set to{'\n'}go live.</Text>
+          <Text style={styles.stageTitle}>{liveExhausted ? "You're out of\nlive time." : "You're set to\ngo live."}</Text>
           <Text style={styles.stageSub}>
-            {followers > 0
-              ? `${inr(followers)} followers get notified the moment you start.`
-              : 'Start a stream and connect with buyers in real time.'}
+            {liveExhausted
+              ? exhaustedText
+              : followers > 0
+                ? `${inr(followers)} followers get notified the moment you start.`
+                : 'Start a stream and connect with buyers in real time.'}
           </Text>
 
           <Pressable
@@ -349,6 +363,10 @@ export const SellerDashboardScreen: React.FC = () => {
             <View style={styles.goLiveDot} />
             <Text style={styles.goLiveText}>Go Live Now</Text>
           </Pressable>
+
+          {quotaReady && !liveExhausted && (
+            <Text style={styles.stageQuota} numberOfLines={1}>{allowanceText}</Text>
+          )}
 
           {lastStream ? (
             <View style={styles.lastRow}>
@@ -459,6 +477,7 @@ const styles = StyleSheet.create({
   stageKickerText: { fontSize: 11, fontFamily: Fonts.extraBold, letterSpacing: 1.4, color: 'rgba(255,255,255,0.72)' },
   stageTitle: { fontSize: 26, fontFamily: Fonts.extraBold, color: '#fff', lineHeight: 30 },
   stageSub: { fontSize: 13, fontFamily: Fonts.regular, color: 'rgba(255,255,255,0.72)', marginTop: 9, lineHeight: 18 },
+  stageQuota: { fontSize: 12, fontFamily: Fonts.medium, color: 'rgba(255,255,255,0.58)', marginTop: 12 },
   goLiveBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 9,
     backgroundColor: Colors.orange, borderRadius: 15, paddingVertical: 16, marginTop: 18,
