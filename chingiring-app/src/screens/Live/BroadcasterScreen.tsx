@@ -65,7 +65,7 @@ import {
   ChevronUp,
 } from 'lucide-react-native';
 import { Colors, Fonts } from '../../constants/theme';
-import { endStream, markStreamLive, abortStream, getStream, updateStreamProducts, type StreamProductLite } from '../../api/streams';
+import { endStream, markStreamLive, abortStream, getStream, updateStreamProducts, type StreamEndReason, type StreamProductLite } from '../../api/streams';
 import { useQueryClient } from '@tanstack/react-query';
 import { LIVE_QUOTA_QUERY_KEY } from '../../hooks/useLiveQuota';
 import { FeatureProductsSheet } from './FeatureProductsSheet';
@@ -298,6 +298,14 @@ const StreamSummaryOverlay: React.FC<{
 
 // ── Main screen ────────────────────────────────────────────────────────────
 
+// Shown on the summary when something other than the seller's End tap stopped it.
+const END_NOTES: Partial<Record<StreamEndReason, string>> = {
+  limit: 'Your daily live limit was reached, so the stream ended.',
+  disconnected: 'The connection was lost for too long, so the stream ended. You can go live again from the Go Live tab.',
+  replaced: 'You went live from another device, so this stream ended.',
+  refused: "You're out of live time, so this stream didn't start.",
+};
+
 export const BroadcasterScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
@@ -329,7 +337,7 @@ export const BroadcasterScreen: React.FC = () => {
   const [connErr, setConnErr] = useState<string>('');
   const endedRef = useRef(false); // true once we've ended/aborted (avoid double-end on unmount)
   const autoEndedRef = useRef(false);     // true once the daily-limit auto-end has fired (fire once)
-  const dailyLimitHitRef = useRef(false); // true when the stream ended because today's allowance ran out
+  const endNoteRef = useRef<string | undefined>(undefined); // why the stream ended, if not by the seller
   const deadlineRef = useRef<number | null>(null); // wall-clock ms when today's allowance runs out (set on first 'live')
 
   // Ingest transport (see RTMPS_FIRST). `ingestModeRef` picks the URL for the next
@@ -432,6 +440,20 @@ export const BroadcasterScreen: React.FC = () => {
     };
   }, [connState]);
 
+  // The server ended the stream (time limit, a connection lost for too long, or a
+  // newer stream on another device). Its key no longer works, so stop publishing
+  // and say why.
+  const handleServerEnded = useCallback((reason?: StreamEndReason) => {
+    if (endedRef.current) return; // the seller's own End is already running
+    endedRef.current = true;
+    endNoteRef.current = reason ? END_NOTES[reason] : undefined;
+    try { liveRef.current?.stopStreaming?.(); } catch { /* publisher may already be down */ }
+    if (timerRef.current) clearInterval(timerRef.current);
+    queryClient.invalidateQueries({ queryKey: LIVE_QUOTA_QUERY_KEY });
+    setConfirmVisible(false);
+    setStreamEnded(true);
+  }, [queryClient]);
+
   // Request camera + microphone permission on mount. BOTH are required — the
   // RTMP publisher captures audio too, and calling startStreaming without
   // RECORD_AUDIO granted crashes the native module (the app shuts down), so we
@@ -521,8 +543,16 @@ export const BroadcasterScreen: React.FC = () => {
       deadlineRef.current = Date.now() + dailyBudgetSeconds * 1000;
     }
     setConnState('live');
-    if (streamId) markStreamLive(streamId).catch(() => { });
-  }, [streamId, dailyBudgetSeconds]);
+    if (!streamId) return;
+    markStreamLive(streamId).then((state) => {
+      if (state.status === 'ended') { handleServerEnded(state.endReason); return; }
+      // The server's deadline wins when it is the tighter one.
+      if (typeof state.remainingSecondsToday === 'number') {
+        const serverDeadline = Date.now() + state.remainingSecondsToday * 1000;
+        deadlineRef.current = Math.min(deadlineRef.current ?? serverDeadline, serverDeadline);
+      }
+    }).catch(() => { });
+  }, [streamId, dailyBudgetSeconds, handleServerEnded]);
 
   // Auto-start once the native view is mounted and camera is granted (give the
   // native surface a beat to lay out before we kick the RTMP session).
@@ -565,7 +595,15 @@ export const BroadcasterScreen: React.FC = () => {
     setConnErr('');
     setConnState('connecting');
     setTimeout(() => beginBroadcast(), 400);
-  }, [beginBroadcast]);
+    // The server may have ended this stream while we were disconnected; its key
+    // no longer works then. Asked alongside the re-dial, so a slow API can't
+    // hold it up past Mux's reconnect window.
+    if (streamId) {
+      getStream(streamId).then((latest) => {
+        if (latest?.status === 'ended') handleServerEnded(latest.endReason);
+      });
+    }
+  }, [streamId, beginBroadcast, handleServerEnded]);
 
   // If the seller leaves the broadcaster (back button / app close) while a live
   // stream is still running and hasn't been ended, end it so it doesn't linger
@@ -610,6 +648,7 @@ export const BroadcasterScreen: React.FC = () => {
     },
     onPinned: setPinned,
     onSpotlight: setSpotlightId, // keep local highlight in sync with the server echo
+    onStreamEnded: handleServerEnded,
   });
 
   const handleHeartPress = useCallback(() => {
@@ -658,17 +697,23 @@ export const BroadcasterScreen: React.FC = () => {
   // stream started with, end it automatically (same path as tapping End). The
   // server gate + Mux cap are the backstops; this is the in-app, visible one.
   useEffect(() => {
-    if (dailyBudgetSeconds === null || deadlineRef.current === null) return;
+    if (deadlineRef.current === null) return;
     if (endedRef.current || autoEndedRef.current) return;
     // Wall-clock, not the tick counter: a throttled/backgrounded interval or a
     // reconnect gap can't buy extra airtime. Re-checked on each live tick (seconds)
     // and on any connState change (e.g. Mux cut the ingest → onDisconnect).
     if (Date.now() >= deadlineRef.current) {
       autoEndedRef.current = true;
-      dailyLimitHitRef.current = true;
-      handleConfirmEnd();
+      (async () => {
+        // Disconnected: the server may already have ended it, for another reason.
+        const latest = connState !== 'live' && streamId ? await getStream(streamId) : null;
+        if (latest?.status === 'ended') { handleServerEnded(latest.endReason); return; }
+        if (endedRef.current) return; // the seller tapped End while we were asking
+        endNoteRef.current = END_NOTES.limit;
+        handleConfirmEnd();
+      })();
     }
-  }, [seconds, connState, dailyBudgetSeconds, handleConfirmEnd]);
+  }, [seconds, connState, streamId, handleConfirmEnd, handleServerEnded]);
 
   const handleDone = useCallback(() => {
     navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'MainTabs' }] }));
@@ -981,7 +1026,7 @@ export const BroadcasterScreen: React.FC = () => {
           peakViewers={peakViewers}
           heartsCount={heartsCount}
           messagesCount={messagesCount}
-          note={dailyLimitHitRef.current ? 'Your daily live limit was reached, so the stream ended.' : undefined}
+          note={endNoteRef.current}
           onShareReplay={handleShareReplay}
           onDone={handleDone}
         />

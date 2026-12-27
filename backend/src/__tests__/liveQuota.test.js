@@ -104,6 +104,16 @@ describe('computeQuota — distinct live-days per month', () => {
     expect(q.canGoLive).toBe(true); // continuing a day already spent is fine
     expect(q.blockReason).toBeNull();
   });
+
+  it('full hour used on the last live day → blocked until the 1st, not until midnight', () => {
+    const q = computeQuota(
+      [...priorDays(10), s('2026-12-18T09:00:00+05:30', '2026-12-18T10:00:00+05:30')],
+      NOW,
+      LIM,
+    );
+    expect(q.canGoLive).toBe(false);
+    expect(q.blockReason).toBe('monthly');
+  });
 });
 
 describe('computeQuota — scoping', () => {

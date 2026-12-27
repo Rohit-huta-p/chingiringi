@@ -62,9 +62,22 @@ export async function endStream(streamId: string): Promise<void> {
   await apiClient.post(`/api/streams/${streamId}/end`);
 }
 
+/** Why a stream ended (backend streamModel.endReason). */
+export type StreamEndReason = 'seller' | 'limit' | 'disconnected' | 'replaced' | 'refused' | 'aborted';
+
+/** What the server says about a broadcast once its RTMP session connects. */
+export interface StreamLiveState {
+  /** 'ended' means the server closed it — the stream key no longer works. */
+  status?: 'idle' | 'live' | 'ended';
+  endReason?: StreamEndReason;
+  /** Seconds the server will let this broadcast keep running. */
+  remainingSecondsToday?: number;
+}
+
 /** Broadcaster's RTMP session connected → flip the stream idle → live. */
-export async function markStreamLive(streamId: string): Promise<void> {
-  await apiClient.post(`/api/streams/${streamId}/live`);
+export async function markStreamLive(streamId: string): Promise<StreamLiveState> {
+  const res = await apiClient.post(`/api/streams/${streamId}/live`);
+  return (res.data?.data ?? {}) as StreamLiveState;
 }
 
 /** Never went live (RTMP failed / backed out) → delete it so it isn't saved. */
@@ -128,6 +141,7 @@ export interface StreamDetail {
   _id: string;
   title: string;
   status: 'idle' | 'live' | 'ended';
+  endReason?: StreamEndReason;
   viewerCount: number;
   /** The broadcaster's user id — powers "Block this seller" in the live viewer. */
   ownerId?: string;

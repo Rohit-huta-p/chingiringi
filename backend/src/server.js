@@ -6,6 +6,8 @@ import connectDB from './config/db.js';
 import User from './modules/users/userModel.js';
 import { attachStreamSocket } from './modules/streams/streamSocket.js';
 import { attachChatSocket } from './modules/chat/chatSocket.js';
+import { onStreamClosed } from './modules/streams/streamLifecycle.js';
+import { startLiveSweeper } from './modules/streams/liveSweeper.js';
 
 // Connect to MongoDB
 connectDB();
@@ -45,6 +47,15 @@ streamNs.use(async (socket, next) => {
 // Attach all stream event handlers
 attachStreamSocket(streamNs);
 
+// Tell viewers and the broadcaster when a stream ends, however it ended.
+onStreamClosed((stream, reason) => {
+  streamNs.to(`stream:${stream._id}`).emit('stream_ended', {
+    streamId: stream._id.toString(),
+    storeId: stream.storeId.toString(),
+    reason,
+  });
+});
+
 // ── Chat namespace (buyer ⇄ seller messaging) ───────────────────────────────
 // Auth is required here — attachChatSocket drops any socket without a user.
 const chatNs = io.of('/chat');
@@ -71,6 +82,7 @@ attachChatSocket(chatNs);
 // ── Start server ────────────────────────────────────────────────────────────
 httpServer.listen(PORT, () => {
   console.log(`Server running in ${process.env.NODE_ENV} mode on port ${PORT}`);
+  startLiveSweeper();
 });
 
 process.on('unhandledRejection', (err) => {

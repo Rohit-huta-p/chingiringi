@@ -29,7 +29,7 @@ import { Platform } from 'react-native';
 import { io, Socket } from 'socket.io-client';
 import * as SecureStore from 'expo-secure-store';
 import apiClient from '../api/client';
-import type { StreamProductLite } from '../api/streams';
+import type { StreamEndReason, StreamProductLite } from '../api/streams';
 
 // ── Public types ────────────────────────────────────────────────────────────
 
@@ -59,7 +59,7 @@ export interface UseSocketOptions {
   onViewerCount?: (count: number) => void;
   onHeartBurst?: (count: number) => void;
   onNewChat?: (msg: LiveChatMsg) => void;
-  onStreamEnded?: () => void;
+  onStreamEnded?: (reason?: StreamEndReason) => void;
   /** The broadcaster changed the featured set — refresh the live shelf. */
   onProductsUpdated?: (products: StreamProductLite[]) => void;
   /** The broadcaster pinned a message (null = unpinned). */
@@ -203,8 +203,8 @@ export function useSocket({
         },
       );
 
-      socket.on('stream_ended', () => {
-        cbRef.current.onStreamEnded?.();
+      socket.on('stream_ended', (e: { reason?: StreamEndReason } = {}) => {
+        cbRef.current.onStreamEnded?.(e.reason);
       });
 
       socket.on('chat_error', (e: { message?: string } = {}) => {

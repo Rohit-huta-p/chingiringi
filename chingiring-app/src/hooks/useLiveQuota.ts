@@ -51,6 +51,9 @@ export function useLiveQuota(): UseLiveQuota {
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
+    // While blocked, keep asking: the allowance resets at midnight or on the 1st,
+    // and a seller can sit on this screen across either.
+    refetchInterval: (query) => (query.state.data?.canGoLive === false ? 60_000 : false),
   });
 
   useEffect(() => {

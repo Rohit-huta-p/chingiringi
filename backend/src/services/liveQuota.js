@@ -105,7 +105,8 @@ export function computeQuota(streams = [], now = new Date(), opts = {}) {
   const dailyExhausted = remainingSecondsToday < MIN_START_SECONDS;
   const monthlyExhausted = !streamedTodayAlready && daysRemaining <= 0;
   const canGoLive = !dailyExhausted && !monthlyExhausted;
-  const blockReason = canGoLive ? null : dailyExhausted ? 'daily' : 'monthly';
+  // Monthly wins: with no days left, "resets at midnight" would be wrong.
+  const blockReason = canGoLive ? null : daysRemaining <= 0 ? 'monthly' : 'daily';
 
   return {
     dailyLimit,
@@ -128,16 +129,19 @@ export function computeQuota(streams = [], now = new Date(), opts = {}) {
  * days back (a safe superset of the current month); computeQuota filters to the
  * exact month + buckets by day.
  */
-export async function getLiveQuota(ownerId, now = new Date()) {
+export async function getLiveQuota(ownerId, now = new Date(), opts) {
   const since = new Date(now.getTime() - 35 * 24 * 60 * 60 * 1000);
   const streams = await Stream.find({
     ownerId,
     status: { $in: ['live', 'ended'] },
     startedAt: { $gte: since },
+    // Only streams recorded under the quota, so airtime from before it shipped
+    // never counts against anyone.
+    quotaTracked: true,
   })
     .select('startedAt endedAt status')
     .lean();
-  return computeQuota(streams, now);
+  return computeQuota(streams, now, opts);
 }
 
 /** User-facing message for a blocked go-live attempt (shown by the client). */
