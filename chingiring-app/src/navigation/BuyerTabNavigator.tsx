@@ -170,9 +170,16 @@ function BuyerBottomTabs() {
 // ─── Root stack wrapping the tab navigator + all detail screens ────────────
 const Stack = createNativeStackNavigator();
 
-export default function BuyerTabNavigator() {
+export default function BuyerTabNavigator({ insetTop = true }: { insetTop?: boolean }) {
+  // When a seller is "shopping as a buyer", the ViewingAsBuyerBanner above us
+  // owns the top safe-area inset (RootNavigator passes insetTop={false}). The
+  // native SafeAreaView ignores the JS inset-context override, so we drop the
+  // 'top' edge here to avoid a doubled status-bar gap below the banner.
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: Colors.primaryLight }} edges={['top', 'left', 'right']}>
+    <SafeAreaView
+      style={{ flex: 1, backgroundColor: Colors.primaryLight }}
+      edges={insetTop ? ['top', 'left', 'right'] : ['left', 'right']}
+    >
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="MainTabs"          component={BuyerBottomTabs} />
         <Stack.Screen name="EditProfile"       component={MobileEditProfileScreen} />
