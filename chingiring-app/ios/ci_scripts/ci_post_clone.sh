@@ -29,14 +29,20 @@ export LC_ALL=en_US.UTF-8
 
 echo "▸ ci_post_clone: preparing the Expo native iOS project"
 
-# 1. Node — not preinstalled on the Xcode Cloud image. Pin to Node 20 LTS and
-#    resolve its bin via brew (the Homebrew prefix differs by runner).
-#    Homebrew refuses to install a version past its end of life (node@20 since
-#    Oct 2026). node@22 gets the same refusal on 30 Oct 2027: move up before then.
-export HOMEBREW_NO_AUTO_UPDATE=1
-brew install node@22
-export PATH="$(brew --prefix node@22)/bin:$PATH"
-echo "▸ node $(node -v), npm $(npm -v)"
+# 1. Node — not preinstalled on the Xcode Cloud image. Take the official build
+#    from nodejs.org and check it against the SHA-256 published with it. Not
+#    Homebrew: its node@22 could not start there (it wanted an older simdjson
+#    library than the one installed with it). Xcode Cloud Macs are Apple silicon.
+NODE_VERSION=22.24.0
+NODE_SHA256=3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b
+curl -fsSL --retry 3 -o /tmp/node.tar.gz "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-darwin-arm64.tar.gz"
+echo "$NODE_SHA256  /tmp/node.tar.gz" | shasum -a 256 -c -
+mkdir -p "$HOME/node"
+tar -xzf /tmp/node.tar.gz -C "$HOME/node" --strip-components 1
+export PATH="$HOME/node/bin:$PATH"
+node -v   # if Node cannot start, stop here rather than at `npm ci`
+npm -v
+export HOMEBREW_NO_AUTO_UPDATE=1   # for the CocoaPods install further down
 
 # 2. Install JS deps from the Expo app root (this repo is a monorepo:
 #    backend/ + chingiring-app/). We install with --ignore-scripts and apply
