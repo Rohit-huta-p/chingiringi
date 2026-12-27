@@ -19,6 +19,8 @@ import { AdminVideoUploadScreen } from '../screens/Admin/AdminVideoUploadScreen'
 import { MobileAdminTabBar } from '../components/MobileAdminTabBar';
 import { MobileAdminSearchQueries } from '../screens/Admin/MobileAdminSearchQueries';
 import { AdminStoreVerificationsScreen } from '../screens/Admin/AdminStoreVerificationsScreen';
+import { AdminOrdersScreen } from '../screens/Orders/AdminOrdersScreen';
+import { OrderDetailScreen } from '../screens/Orders/OrderDetailScreen';
 
 // Mobile layout when native, OR on a narrow web viewport (sm). Mirrors the
 // user-facing DrawerNavigator so admin renders its mobile screens on small
@@ -27,7 +29,6 @@ const computeIsMobile = (width: number) => Platform.OS !== 'web' || width < 768;
 
 // Categories management is now inline inside the Product form (CategoryPicker).
 // No dedicated Categories screen — admins create / edit / delete from there.
-const AdminOrdersScreen = createAdminPlaceholder('Orders');
 const AdminInventoryScreen = createAdminPlaceholder('Inventory');
 
 // Lazy-load the desktop admin drawer (uses reanimated)
@@ -73,6 +74,7 @@ function MobileAdminNavigator() {
       <Tab.Screen name="AdminStoreVerifications" component={AdminStoreVerificationsScreen} options={{ title: 'Verifications' }} />
       <Tab.Screen name="AdminVideos" component={AdminVideoUploadScreen} options={{ title: 'Videos' }} />
       <Tab.Screen name="AdminOrders" component={AdminOrdersScreen} options={{ title: 'Orders' }} />
+      <Tab.Screen name="OrderDetail" component={OrderDetailScreen} options={{ title: 'Order' }} />
       <Tab.Screen name="AdminInventory" component={AdminInventoryScreen} options={{ title: 'Inventory' }} />
       <Tab.Screen name="AdminBanners" component={MobileAdminBanners} options={{ title: 'Banners' }} />
       <Tab.Screen name="AdminCoupons" component={MobileAdminCoupons} options={{ title: 'Coupons' }} />

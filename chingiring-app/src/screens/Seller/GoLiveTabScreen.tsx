@@ -34,11 +34,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Video, ChevronRight, Radio, Play, Check, Package, BadgeCheck, Lock, X } from 'lucide-react-native';
+import { Video, ChevronRight, Radio, Play, Check, Package, BadgeCheck, Lock, X, Clock, CalendarDays } from 'lucide-react-native';
 import { Colors, Fonts } from '../../constants/theme';
 import apiClient from '../../api/client';
-import { createStream, getMyStreams, formatStreamMeta, type StreamSummary } from '../../api/streams';
+import { createStream, getMyStreams, formatStreamMeta, type StreamSummary, type LiveQuota } from '../../api/streams';
 import { useFeatureFlags } from '../../hooks/useFeatureFlags';
+import { useLiveQuota } from '../../hooks/useLiveQuota';
 import { FeaturePausedNotice } from '../../components/FeaturePausedNotice';
 import { productsAPI, type Product } from '../../api/products';
 import { type SellerStore } from '../../api/verification';
@@ -53,9 +54,15 @@ interface GoLiveModalProps {
   visible: boolean;
   onClose: () => void;
   store: SellerStore | null;
+  /** Current go-live allowance — shows "time left today" under the CTA. (The
+   *  authoritative remaining seconds come back on the createStream response.) */
+  quota: LiveQuota;
+  /** True once the quota has actually loaded — the fail-open default must not
+   *  render as if it were real numbers. */
+  quotaReady: boolean;
 }
 
-const GoLiveModal: React.FC<GoLiveModalProps> = ({ visible, onClose, store }) => {
+const GoLiveModal: React.FC<GoLiveModalProps> = ({ visible, onClose, store, quota, quotaReady }) => {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
@@ -83,13 +90,14 @@ const GoLiveModal: React.FC<GoLiveModalProps> = ({ visible, onClose, store }) =>
     }
     setLoading(true);
     try {
-      const { streamId, rtmpUrl, streamKey, playbackId } = await createStream({
-        title: trimmed,
-        ...(store?._id ? { storeId: store._id } : {}),
-        ...(category ? { category } : {}),
-        ...(thumbnail ? { thumbnail } : {}),
-        ...(featuredIds.length ? { productIds: featuredIds } : {}),
-      } as any);
+      const { streamId, rtmpUrl, streamKey, playbackId, remainingSecondsToday, dailyLimitSeconds } =
+        await createStream({
+          title: trimmed,
+          ...(store?._id ? { storeId: store._id } : {}),
+          ...(category ? { category } : {}),
+          ...(thumbnail ? { thumbnail } : {}),
+          ...(featuredIds.length ? { productIds: featuredIds } : {}),
+        } as any);
 
       onClose();
       setTitle('');
@@ -102,6 +110,10 @@ const GoLiveModal: React.FC<GoLiveModalProps> = ({ visible, onClose, store }) =>
         streamKey,
         playbackId,
         title: trimmed,
+        // Seeds the live countdown — seconds of today's allowance left at this
+        // moment (server-computed), plus the full daily cap. See useLiveQuota.
+        remainingSecondsToday,
+        dailyLimitSeconds,
       });
     } catch (err: any) {
       const msg = err?.message ?? 'Failed to start stream. Try again.';
@@ -211,6 +223,11 @@ const GoLiveModal: React.FC<GoLiveModalProps> = ({ visible, onClose, store }) =>
                 ? <ActivityIndicator color="#fff" />
                 : <Text style={modal.goLiveBtnText}>▶ Go Live Now</Text>}
             </Pressable>
+            {quotaReady && (
+              <Text style={modal.quotaLine}>
+                {`⏱ ${minsLeftToday(quota)} min left today · 📅 ${quota.daysRemaining} of ${quota.monthlyDayLimit} live days left this month`}
+              </Text>
+            )}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -276,6 +293,16 @@ const lockSub = (status: SellerStore['verificationStatus'] | undefined, reason?:
   status === 'pending' ? "We're reviewing your documents — you can go live the moment they're approved."
     : status === 'rejected' ? (reason ? `Rejected: ${reason}` : 'Your submission needs changes — resubmit to continue.')
       : 'Going live unlocks as soon as your store is verified.';
+
+// ── Go-live quota copy ──────────────────────────────────────────────────────
+// Minutes of today's live allowance left (rounded, never negative).
+const minsLeftToday = (q: LiveQuota): number => Math.max(0, Math.round(q.remainingSecondsToday / 60));
+
+// Why the seller can't go live right now — mirrors the backend quotaLimitMessage.
+const quotaBlockMessage = (q: LiveQuota): string =>
+  q.blockReason === 'monthly'
+    ? `You've used all ${q.monthlyDayLimit} of your live days this month. They reset on the 1st.`
+    : `You've used your ${Math.round(q.dailyLimit / 60)} minutes of live time for today. It resets at midnight.`;
 
 // ── Pulsing "ping" ring behind the GO LIVE button ─────────────────────────
 const PulseRing: React.FC = () => {
@@ -357,6 +384,7 @@ export const GoLiveTabScreen: React.FC = () => {
 
   const { data: store, isLoading } = useMyStore();
   const { live } = useFeatureFlags();
+  const { quota, isLoading: quotaLoading } = useLiveQuota();
 
   const { data: stats } = useQuery({
     queryKey: ['seller', 'stats', store?._id],
@@ -375,6 +403,10 @@ export const GoLiveTabScreen: React.FC = () => {
   const isVerified = store?.verificationStatus === 'verified';
   const followers = stats?.followerCount ?? 0;
   const productCount = stats?.totalProducts ?? 0;
+  // Block going live when the provider flag is off OR the seller is out of quota.
+  // Only block on REAL quota data — while it loads we fail open (the server 403
+  // gate still catches a genuinely over-quota start).
+  const goLiveBlocked = live.disabled || (!quotaLoading && !quota.canGoLive);
 
   if (isLoading) {
     return (
@@ -424,12 +456,13 @@ export const GoLiveTabScreen: React.FC = () => {
       ) : (
         <View style={styles.heroBlock}>
           {live.disabled && <FeaturePausedNotice message={live.message} />}
+          {!live.disabled && !quotaLoading && !quota.canGoLive && <FeaturePausedNotice message={quotaBlockMessage(quota)} />}
           {/* Big pulsing GO LIVE button → opens the setup sheet */}
           <View style={styles.bigWrap}>
             <Pressable
-              style={[styles.bigButtonHit, live.disabled && { opacity: 0.4 }]}
+              style={[styles.bigButtonHit, goLiveBlocked && { opacity: 0.4 }]}
               onPress={() => setModalOpen(true)}
-              disabled={live.disabled}
+              disabled={goLiveBlocked}
               accessibilityRole="button"
               accessibilityLabel="Start a live stream"
             >
@@ -469,6 +502,23 @@ export const GoLiveTabScreen: React.FC = () => {
               </Text>
             </Pressable>
           </View>
+
+          {/* Go-live allowance — "Lives left" today + this month. Only once real
+              quota has loaded; the fail-open default must never render as data. */}
+          {!quotaLoading && (
+            <View style={styles.chipsRow}>
+              <View style={styles.quotaChip}>
+                <Clock size={13} color={Colors.orange} strokeWidth={2.4} />
+                <Text style={styles.quotaChipText}>{minsLeftToday(quota)} min left today</Text>
+              </View>
+              <View style={styles.quotaChip}>
+                <CalendarDays size={13} color={Colors.orange} strokeWidth={2.4} />
+                <Text style={styles.quotaChipText}>
+                  {quota.daysRemaining} of {quota.monthlyDayLimit} live days left
+                </Text>
+              </View>
+            </View>
+          )}
         </View>
       )}
 
@@ -489,7 +539,7 @@ export const GoLiveTabScreen: React.FC = () => {
         </View>
       ) : null}
 
-      <GoLiveModal visible={modalOpen} onClose={() => setModalOpen(false)} store={store ?? null} />
+      <GoLiveModal visible={modalOpen} onClose={() => setModalOpen(false)} store={store ?? null} quota={quota} quotaReady={!quotaLoading} />
     </ScrollView>
   );
 };
@@ -544,6 +594,13 @@ const styles = StyleSheet.create({
     shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.04, shadowRadius: 4, elevation: 1,
   },
   readyChipText: { fontSize: 12, fontFamily: Fonts.semiBold, color: Colors.text },
+  // Allowance ("Lives left") chips — brand-tinted to read as info, not readiness.
+  quotaChip: {
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    backgroundColor: 'rgba(249,115,22,0.08)', borderWidth: 1, borderColor: 'rgba(249,115,22,0.22)',
+    borderRadius: 20, paddingVertical: 7, paddingHorizontal: 12,
+  },
+  quotaChipText: { fontSize: 12, fontFamily: Fonts.semiBold, color: Colors.orange },
 
   // Section label
   sectionLabel: {
@@ -644,4 +701,8 @@ const modal = StyleSheet.create({
   },
   goLiveBtnDisabled: { opacity: 0.45 },
   goLiveBtnText: { fontSize: 16, fontFamily: Fonts.semiBold, color: '#fff' },
+  quotaLine: {
+    marginTop: 10, textAlign: 'center',
+    fontSize: 12, fontFamily: Fonts.medium, color: Colors.textSecondary,
+  },
 });

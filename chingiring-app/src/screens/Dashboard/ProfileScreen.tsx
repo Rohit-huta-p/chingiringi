@@ -8,8 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Mail, Phone, MapPin, Pencil, Gift, IndianRupee, Clock, Coins,
-  ArrowUpRight, ChevronRight, MapPinHouse, Settings as SettingsIcon, PlaySquare,
-} from 'lucide-react-native';
+  ArrowUpRight, ChevronRight, MapPinHouse, Settings as SettingsIcon, PlaySquare, Package } from 'lucide-react-native';
 import { Colors } from '../../constants/theme';
 import { profileAPI } from '../../api/profile';
 import { walletAPI } from '../../api/wallet';
@@ -25,6 +24,7 @@ const QUICK_ACTIONS: Array<{
   route?: string;
 }> = [
     { label: 'My Videos', icon: PlaySquare, route: 'MyVideos' },
+    { label: 'My Orders', icon: Package, route: 'MyOrders' },
     { label: 'Manage Addresses', icon: MapPinHouse, route: 'MyAddress' },
   ];
 

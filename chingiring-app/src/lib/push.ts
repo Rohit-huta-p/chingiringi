@@ -38,8 +38,12 @@ export function configureNotificationHandler(): void {
  *  registered in the mounted tree (logged out / admin), navigate is a no-op warn. */
 export function addNotificationResponseListener() {
   if (Platform.OS === 'web' || isExpoGo) return undefined;
-  return Notifications.addNotificationResponseReceivedListener(() => {
-    if (navigationRef.isReady()) navigationRef.navigate('Notifications');
+  return Notifications.addNotificationResponseReceivedListener((response) => {
+    if (!navigationRef.isReady()) return;
+    // Order pushes carry the order id, so open that order directly.
+    const orderId = response.notification.request.content.data?.orderId;
+    if (typeof orderId === 'string') (navigationRef as any).navigate('OrderDetail', { orderId });
+    else navigationRef.navigate('Notifications');
   });
 }
 

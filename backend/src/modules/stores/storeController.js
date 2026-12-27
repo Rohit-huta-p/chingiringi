@@ -251,7 +251,8 @@ export const getStoreStats = async (req, res) => {
 
   const [streamStats, totalProducts] = await Promise.all([
     Stream.aggregate([
-      { $match: { storeId: store._id } },
+      // 'refused' / 'aborted' rows never broadcast (streamLifecycle.js).
+      { $match: { storeId: store._id, endReason: { $nin: ['refused', 'aborted'] } } },
       {
         $group: {
           _id: null,

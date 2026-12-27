@@ -21,6 +21,10 @@ export interface Product {
   isFeatured: boolean;
   /** When true, the buyer page shows "Chat to buy" (opens an in-app chat with the store). */
   buyViaChat?: boolean;
+  /** Admin approval for in-app checkout. */
+  sellable?: boolean;
+  /** Set by GET /api/products/:id when the app can take payment for it. */
+  canCheckout?: boolean;
   /** Set on seller-posted products (the owning store). */
   storeId?: string | null;
   /** The seller store that posted this product — attached by GET /api/products/:id. */

@@ -368,6 +368,7 @@ export const OfflineStoresScreen: React.FC = () => {
           <CategoryTiles
             active={activeCategory}
             onSelect={(c) => setActiveCategory(c as StoreCategory | 'All')}
+            compact
             contentStyle={{ paddingHorizontal: 16 }}
           />
         </View>

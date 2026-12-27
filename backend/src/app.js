@@ -39,6 +39,8 @@ import legalRoutes from './modules/legal/legalRoutes.js';
 import followRoutes from './modules/follows/followRoutes.js';
 import streamRoutes from './modules/streams/streamRoutes.js';
 import streamWebhookRoutes from './modules/streams/streamWebhookRoutes.js';
+import orderRoutes from './modules/orders/orderRoutes.js';
+import orderWebhookRoutes from './modules/orders/orderWebhook.js';
 import chatRoutes from './modules/chat/chatRoutes.js';
 import configRoutes from './modules/config/configRoutes.js';
 import { activeProvider } from './services/videoProvider.js';
@@ -98,13 +100,15 @@ const limiter = rateLimit({
   max: process.env.NODE_ENV === 'development' ? 2000 : 400,
   standardHeaders: true,
   legacyHeaders: false,
-  skip: (req) => req.method === 'OPTIONS',
+  // Gateway webhooks are signature-checked and must not be throttled.
+  skip: (req) => req.method === 'OPTIONS' || req.path.startsWith('/api/webhooks/'),
 });
 app.use(limiter);
 
 // Razorpay webhook needs the RAW request body to verify the HMAC signature, so
 // it is mounted BEFORE express.json() (which would parse & discard the bytes).
 app.use('/api/webhooks/razorpay', express.raw({ type: '*/*' }), paymentsWebhookRoutes);
+app.use('/api/webhooks/razorpay-payments', express.raw({ type: '*/*' }), orderWebhookRoutes);
 app.use('/api/webhooks/cashfree', express.raw({ type: '*/*' }), cashfreeRouter);
 // Video-provider webhook (Cloudflare or Mux, per VIDEO_PROVIDER). Neutral path
 // `/video` is canonical; `/cloudflare-stream` kept as an alias. Both need the RAW
@@ -156,6 +160,7 @@ app.use('/api/stores', storeRoutes);
 app.use('/api/users', followRoutes);
 app.use('/api/streams', streamRoutes);
 app.use('/api/chat', chatRoutes);
+app.use('/api/orders', orderRoutes);
 app.use('/api/videos', videoRoutes);
 app.use('/api/config', configRoutes);
 app.use('/s', shareRedirectRoutes);

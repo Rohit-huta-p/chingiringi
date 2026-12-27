@@ -76,7 +76,7 @@ export default function RootNavigator() {
                   <SafeAreaInsetsContext.Provider
                     value={{ top: 0, bottom: insets?.bottom ?? 0, left: insets?.left ?? 0, right: insets?.right ?? 0 }}
                   >
-                    {isDesktopWeb ? <ResponsiveNavigator /> : <BuyerTabNavigator />}
+                    {isDesktopWeb ? <ResponsiveNavigator /> : <BuyerTabNavigator insetTop={false} />}
                   </SafeAreaInsetsContext.Provider>
                 )}
               </SafeAreaInsetsContext.Consumer>

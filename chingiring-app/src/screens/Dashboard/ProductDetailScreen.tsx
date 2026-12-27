@@ -247,6 +247,10 @@ export const ProductDetailScreen = () => {
   // Product "Buy Now" \u2014 opens the product's buy/affiliate link (product mode).
   const handleBuyNow = () => {
     requireAuth(async () => {
+      if (!product?.affiliateUrl && product?.canCheckout) {
+        (navigation as any).navigate('Checkout', { productId: product._id });
+        return;
+      }
       const url = product?.affiliateUrl;
       if (!url) return;
       try { await Linking.openURL(url); }
@@ -480,7 +484,7 @@ export const ProductDetailScreen = () => {
 
         {/* Buy Now is primary; Share is the secondary. No buy link → Share
             becomes the primary full-width action. */}
-        {productAffiliateUrl ? (
+        {productAffiliateUrl || product?.canCheckout ? (
           <Button title="Buy Now →" onPress={handleBuyNow} style={styles.buyBtnMain} />
         ) : (
           <Button

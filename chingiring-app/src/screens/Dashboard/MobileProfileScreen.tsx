@@ -6,8 +6,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   ChevronRight, Info, HelpCircle, MessageCircle,
-  Shield, FileText, Copy, Share2, Gift, PlaySquare, UserX, MailCheck, ShoppingBag, Store,
-} from 'lucide-react-native';
+  Shield, FileText, Copy, Share2, Gift, PlaySquare, UserX, MailCheck, ShoppingBag, Store, Package } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 import { Colors, Fonts, Gradient } from '../../constants/theme';
@@ -299,6 +298,14 @@ export const MobileProfileScreen = () => {
           {/* ── My content ────────────────────────────────────────────────── */}
           <View style={{ position: 'relative' }}>
             <Text style={s.sectionHeader}>MY CONTENT</Text>
+            <QuickAction
+              icon={Package}
+              iconColor="#0ea5e9"
+              iconBg="#e0f2fe"
+              title="My Orders"
+              subtitle="Track what you bought"
+              onPress={() => nav.navigate('MyOrders')}
+            />
             <QuickAction
               icon={PlaySquare}
               iconColor="#7c3aed"

@@ -38,6 +38,9 @@ import { OfflineStoresScreen } from '../screens/Dashboard/OfflineStoresScreen';
 import { StoreDetailScreen } from '../screens/Dashboard/StoreDetailScreen';
 import { AboutScreen } from '../screens/Dashboard/AboutScreen';
 import { MobileAboutScreen } from '../screens/Dashboard/MobileAboutScreen';
+import { CheckoutScreen } from '../screens/Orders/CheckoutScreen';
+import { OrderDetailScreen } from '../screens/Orders/OrderDetailScreen';
+import { MyOrdersScreen } from '../screens/Orders/OrderListScreens';
 
 // `isMobile` is derived from the viewport width inside each navigator component
 // below (not a static const), so the WEB app switches to the mobile screens at
@@ -370,6 +373,9 @@ function MobileNavigator() {
         <Stack.Screen name="CategoryProducts" component={CategoryProductsScreen} />
         <Stack.Screen name="Settings" component={isMobile ? MobileSettingsScreen : SettingsScreen} />
         <Stack.Screen name="Notifications" component={NotificationsScreen} />
+        <Stack.Screen name="Checkout" component={CheckoutScreen} />
+        <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
+        <Stack.Screen name="MyOrders" component={MyOrdersScreen} />
         <Stack.Screen name="About" component={isMobile ? MobileAboutScreen : AboutScreen} />
         {/* Auth modal screens — navigated to by AuthGateContext when guest taps a gated CTA */}
         <Stack.Screen

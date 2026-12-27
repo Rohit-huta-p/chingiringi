@@ -6,6 +6,15 @@ import * as mux from '../../services/muxVideo.js';
 import StreamReport from './streamReportModel.js';
 import VideoBlock from '../videos/videoBlockModel.js';
 import { liveDisabled, liveGateMessage } from '../../services/featureGate.js';
+import { getLiveQuota, quotaLimitMessage } from '../../services/liveQuota.js';
+import {
+  activateStream,
+  closeStream,
+  closeIfStale,
+  discardStream,
+  disableKey,
+  reconcileOwnerStreams,
+} from './streamLifecycle.js';
 
 // Live video is Mux (RTMP ingest → HLS playback). The Mux helpers live in
 // services/muxVideo.js and reuse the same Basic-auth token as the VOD provider.
@@ -15,26 +24,6 @@ import { liveDisabled, liveGateMessage } from '../../services/featureGate.js';
 // A buyer messaging the store within this window of a stream's end counts as a
 // lead that stream generated (buyers often message right after it wraps).
 const LEAD_GRACE_MS = 15 * 60 * 1000;
-
-// Freeze the audience analytics when a stream ends: flush the final concurrency
-// segment into viewerSeconds, then derive the time-weighted average + peak.
-// Mutates the (non-lean) stream doc in place; caller saves.
-const finalizeStreamMetrics = (stream) => {
-  const endedAt = stream.endedAt || new Date();
-  const startedAt = stream.startedAt || stream.createdAt || endedAt;
-  const lastChange = stream.lastViewerChangeAt || startedAt;
-
-  const segmentSecs = Math.max(0, (endedAt.getTime() - new Date(lastChange).getTime()) / 1000);
-  stream.viewerSeconds = (stream.viewerSeconds || 0) + (stream.viewerCount || 0) * segmentSecs;
-
-  const durationSecs = Math.max(1, (endedAt.getTime() - new Date(startedAt).getTime()) / 1000);
-  stream.avgViewers = Math.round(stream.viewerSeconds / durationSecs);
-  stream.peakViewers = Math.max(stream.peakViewers || 0, stream.viewerCount || 0);
-  // NB: viewerCount (the live gauge) is left as-is, not zeroed — the shared
-  // formatStreamMeta still reads it for older rows, and totalViews/avgViewers
-  // are the authoritative post-stream figures now.
-  stream.lastViewerChangeAt = endedAt;
-};
 
 // Enrich each (lean) stream with usersContacted = "leads generated": the count
 // of DISTINCT buyers who messaged the store during that stream's live window
@@ -121,8 +110,28 @@ export const createStream = async (req, res) => {
     );
   }
 
-  // Create a Mux live stream (RTMP ingest + HLS playback).
-  const live = await mux.createLiveStream({ passthrough: String(store._id) });
+  // Daily / monthly go-live quota (cost control). Derived from the seller's own
+  // past streams (services/liveQuota.js) and checked before the billable Mux
+  // createLiveStream call, so an over-quota seller never mints a live stream.
+  // Dead streams are settled first, so a crashed broadcast stops counting.
+  await reconcileOwnerStreams(req.user._id);
+  const quota = await getLiveQuota(req.user._id);
+  if (!quota.canGoLive) {
+    res.status(403);
+    throw new Error(quotaLimitMessage(quota));
+  }
+
+  // Create a Mux live stream (RTMP ingest + HLS playback). max_continuous_duration
+  // caps this single ingest session at the seller's remaining daily seconds — a
+  // best-effort provider-side backstop (it resets if the encoder reconnects; the
+  // real enforcement is this gate on the next start + the client countdown).
+  const live = await mux.createLiveStream({
+    passthrough: String(store._id),
+    // +60s grace so Mux's hard cut lands AFTER the client's own countdown ends the
+    // stream cleanly — Mux is the backstop, not the primary cutoff. (Its cap also
+    // resets on reconnect, so it stays best-effort regardless; see muxVideo.js.)
+    maxContinuousDuration: quota.remainingSecondsToday + 60,
+  });
 
   // Persist the stream doc
   // productIds (from GoLiveModal's "Feature Products" picker) — cap matches
@@ -137,7 +146,10 @@ export const createStream = async (req, res) => {
     title:         title.slice(0, 120),
     category:      (category || '').slice(0, 40),
     thumbnail:     thumbnail || '',
-    status:        'idle', // flips to 'live' only when RTMP actually connects (markStreamLive)
+    status:        'idle', // flips to 'live' only when RTMP actually connects (activateStream)
+    quotaTracked:         true,
+    quotaDailyLimit:      quota.dailyLimit,
+    quotaMonthlyDayLimit: quota.monthlyDayLimit,
     products:      Array.isArray(productIds) ? productIds.slice(0, 30) : [],
   });
 
@@ -149,6 +161,10 @@ export const createStream = async (req, res) => {
     status: 'success',
     data: {
       streamId:    stream._id,
+      // Go-live quota snapshot — seeds the Broadcaster countdown + any
+      // "time left today" UI without a second round-trip.
+      remainingSecondsToday: quota.remainingSecondsToday,
+      dailyLimitSeconds:     quota.dailyLimit,
       // Broadcaster RTMP credentials — consumed by the native publisher (M3).
       rtmpUrl:     live.rtmpsUrl,
       streamKey:   live.streamKey,
@@ -200,30 +216,14 @@ export const endStream = async (req, res) => {
     throw new Error('You do not own this stream');
   }
 
-  stream.status  = 'ended';
-  stream.endedAt = new Date();
-  finalizeStreamMetrics(stream); // freeze avg/peak from the concurrency curve
-  await stream.save();
-
-  // Mark store offline
-  await Store.findByIdAndUpdate(stream.storeId, { isLive: false });
-
-  // Tell Mux the broadcast finished (finalizes the VOD recording). Best-effort.
-  mux.completeLiveStream(stream.muxStreamId).catch(() => {});
-
-  // Notify all viewers via Socket.io
-  // Import `io` lazily to avoid circular dep at module load time
-  try {
-    const { io } = await import('../../server.js');
-    io.of('/stream')
-      .to(`stream:${stream._id}`)
-      .emit('stream_ended', {
-        streamId: stream._id.toString(),
-        storeId:  stream.storeId.toString(),
-      });
-  } catch (err) {
-    console.warn('[endStream] Could not emit stream_ended:', err.message);
+  // The app only calls End after it has broadcast, so a missing start time means
+  // POST /:id/live was lost. Count from creation.
+  if (stream.status !== 'ended' && !stream.startedAt) {
+    await Stream.updateOne({ _id: stream._id }, { $set: { startedAt: stream.createdAt } });
   }
+  // Marks the store offline, disables the key and tells viewers. A repeat call on
+  // an ended stream leaves its recorded end time alone.
+  await closeStream(stream, { reason: 'seller' });
 
   res.status(200).json({ status: 'success', data: { ok: true } });
 };
@@ -293,13 +293,10 @@ export const markStreamLive = async (req, res) => {
   if (stream.ownerId.toString() !== req.user._id.toString()) {
     res.status(403); throw new Error('You do not own this stream');
   }
-  if (stream.status === 'idle') {
-    stream.status = 'live';
-    stream.startedAt = new Date();
-    await stream.save();
-    await Store.findByIdAndUpdate(stream.storeId, { isLive: true });
-  }
-  res.status(200).json({ status: 'success', data: { ok: true } });
+  // The reply says if the server has already ended this stream (e.g. the quota ran
+  // out), or how long it may still run.
+  const state = await activateStream(stream);
+  res.status(200).json({ status: 'success', data: { ok: true, ...state } });
 };
 
 // @desc    Abort a stream that never went live (RTMP failed / seller backed out)
@@ -312,11 +309,10 @@ export const abortStream = async (req, res) => {
   if (stream.ownerId.toString() !== req.user._id.toString()) {
     res.status(403); throw new Error('You do not own this stream');
   }
-  // Only a never-live stream is safe to delete; a live/ended one uses endStream.
-  if (stream.status === 'idle') {
-    mux.completeLiveStream(stream.muxStreamId).catch(() => {});
-    await Stream.deleteOne({ _id: stream._id });
-  }
+  // Only a never-live stream is deleted. A live one here went live server-side
+  // before the app saw it, so end it and keep the record.
+  if (stream.status === 'idle') await discardStream(stream);
+  else if (stream.status === 'live') await closeStream(stream, { reason: 'seller' });
   res.status(200).json({ status: 'success', data: { ok: true } });
 };
 
@@ -339,26 +335,18 @@ export const muxLiveWebhook = async (req, res) => {
   const stream = await Stream.findOne({ muxStreamId: evt.muxStreamId });
   if (!stream) { res.status(200).json({ received: true }); return; }
 
-  if (evt.state === 'live' && stream.status === 'idle') {
-    // Ingest actually started — promote to live.
-    stream.status = 'live';
-    await stream.save();
-    await Store.findByIdAndUpdate(stream.storeId, { isLive: true });
+  if (evt.state === 'live') {
+    if (stream.status === 'ended') {
+      await disableKey(stream); // an old key in use
+    } else if (stream.status === 'idle' && (await mux.muxLiveStatus(stream.muxStreamId)) === 'active') {
+      // Mux is asked because a redelivered event for an abandoned attempt would
+      // otherwise take over from the stream the seller is on now.
+      await activateStream(stream);
+    }
   } else if (evt.state === 'ended' && stream.status === 'live') {
-    // Reconnect window elapsed with no ingest — the broadcaster is gone.
-    stream.status = 'ended';
-    stream.endedAt = new Date();
-    finalizeStreamMetrics(stream); // freeze avg/peak even on an abrupt end
-    await stream.save();
-    await Store.findByIdAndUpdate(stream.storeId, { isLive: false });
-    mux.completeLiveStream(stream.muxStreamId).catch(() => {});
-    try {
-      const { io } = await import('../../server.js');
-      io.of('/stream').to(`stream:${stream._id}`).emit('stream_ended', {
-        streamId: stream._id.toString(),
-        storeId:  stream.storeId.toString(),
-      });
-    } catch { /* socket layer optional */ }
+    // Reconnect window elapsed with no ingest — the broadcaster is gone. Ask Mux
+    // first: a late or redelivered event must not cut off a healthy stream.
+    await closeIfStale(stream);
   }
 
   res.status(200).json({ received: true });
@@ -368,9 +356,14 @@ export const muxLiveWebhook = async (req, res) => {
 // is the RTMP publish key — anyone holding it can hijack the broadcast — and
 // `muxStreamId` is an internal Mux resource id; viewers only need
 // `muxPlaybackId`. `ownerId` is kept (powers "Block seller" in the live viewer).
-// Owner-only reads (getMyStreams) and the broadcaster's own createStream
-// response are untouched — the broadcaster is entitled to their own key.
-const publicStream = ({ muxStreamKey, muxStreamId, ...safe }) => safe;
+// The broadcaster's own createStream response is untouched — they are entitled
+// to their key.
+const PRIVATE_FIELDS = [
+  'muxStreamKey', 'muxStreamId',
+  'quotaTracked', 'quotaDailyLimit', 'quotaMonthlyDayLimit', 'quotaCutoffAt',
+];
+const publicStream = (stream) =>
+  Object.fromEntries(Object.entries(stream).filter(([field]) => !PRIVATE_FIELDS.includes(field)));
 
 /**
  * GET /api/streams/active
@@ -393,28 +386,9 @@ export const getActiveStreams = async (req, res) => {
 
   // Reconcile against Mux — a stream is only truly live while Mux is receiving
   // ingest. End any whose ingest has stopped (broadcaster dropped or closed the
-  // app without tapping End) so buyers don't see phantom lives. A short grace
-  // window avoids ending a stream in the seconds before Mux registers ingest.
-  const GRACE_MS = 45_000;
-  const now = Date.now();
-  const staleIds = [];
-  await Promise.all(streams.map(async (s) => {
-    if (!s.muxStreamId) return;
-    const startedMs = new Date(s.startedAt || s.createdAt).getTime();
-    if (now - startedMs < GRACE_MS) return; // too fresh — trust the DB
-    const st = await mux.muxLiveStatus(s.muxStreamId);
-    if (st && st !== 'active' && st !== 'connected') staleIds.push(s._id);
-  }));
-  if (staleIds.length) {
-    const staleSet = new Set(staleIds.map(String));
-    await Stream.updateMany({ _id: { $in: staleIds } }, { $set: { status: 'ended', endedAt: new Date() } });
-    const staleStoreIds = streams
-      .filter((s) => staleSet.has(String(s._id)))
-      .map((s) => s.storeId?._id || s.storeId)
-      .filter(Boolean);
-    if (staleStoreIds.length) await Store.updateMany({ _id: { $in: staleStoreIds } }, { $set: { isLive: false } });
-    streams = streams.filter((s) => !staleSet.has(String(s._id)));
-  }
+  // app without tapping End) so buyers don't see phantom lives.
+  const closed = await Promise.all(streams.map((s) => closeIfStale(s)));
+  streams = streams.filter((_, i) => !closed[i]);
 
   res.status(200).json({ status: 'success', data: { streams: streams.map(publicStream) } });
 };
@@ -447,7 +421,14 @@ export const getStream = async (req, res) => {
 export const getMyStreams = async (req, res) => {
   const limit = Math.min(parseInt(req.query.limit, 10) || 20, 50);
 
-  const streams = await Stream.find({ ownerId: req.user._id, status: { $ne: 'idle' } })
+  // 'refused' and 'aborted' rows never broadcast. The stream key is left out: the
+  // app doesn't use it here.
+  const streams = await Stream.find({
+    ownerId: req.user._id,
+    status: { $ne: 'idle' },
+    endReason: { $nin: ['refused', 'aborted'] },
+  })
+    .select('-muxStreamKey')
     .populate('storeId', 'name shortName logoUrl')
     .sort({ createdAt: -1 })
     .limit(limit)
@@ -457,6 +438,18 @@ export const getMyStreams = async (req, res) => {
   await attachLeadsGenerated(streams);
 
   res.status(200).json({ status: 'success', data: { streams } });
+};
+
+/**
+ * GET /api/streams/quota
+ * Authenticated — the caller's live-streaming quota for today + this month.
+ * Powers the "Lives left" UI (Go Live tab, Dashboard) and the Broadcaster
+ * countdown. Single source of truth; createStream enforces the same numbers.
+ */
+export const getQuota = async (req, res) => {
+  await reconcileOwnerStreams(req.user._id);
+  const quota = await getLiveQuota(req.user._id);
+  res.status(200).json({ status: 'success', data: { quota } });
 };
 
 // ── Report a live stream ───────────────────────────────────────────────────

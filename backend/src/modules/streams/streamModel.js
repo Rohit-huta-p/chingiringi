@@ -42,6 +42,16 @@ const streamSchema = new mongoose.Schema(
     startedAt:    { type: Date },
     endedAt:      { type: Date },
 
+    // Go Live quota (services/liveQuota.js, streamLifecycle.js)
+    quotaTracked:         { type: Boolean }, // counts toward the seller's quota
+    quotaDailyLimit:      { type: Number },  // limits in force when created
+    quotaMonthlyDayLimit: { type: Number },
+    quotaCutoffAt:        { type: Date },    // when this broadcast has to stop
+    endReason: {
+      type: String,
+      enum: ['seller', 'limit', 'disconnected', 'replaced', 'refused', 'aborted'],
+    },
+
     // Products featured in this stream
     products:     [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
 
@@ -68,6 +78,11 @@ const streamSchema = new mongoose.Schema(
 // Primary query: find all live streams sorted by viewer count
 streamSchema.index({ status: 1, storeId: 1 });
 streamSchema.index({ storeId: 1 });
+// Per-seller go-live quota (services/liveQuota.js): sum of live airtime per day
+// + distinct live-days this month, scoped by owner and bounded by startedAt.
+streamSchema.index({ ownerId: 1, startedAt: 1 });
+// The Mux webhook and the timer look streams up by their Mux id.
+streamSchema.index({ muxStreamId: 1 });
 
 const Stream = mongoose.model('Stream', streamSchema);
 
