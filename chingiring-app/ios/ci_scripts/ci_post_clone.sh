@@ -31,9 +31,11 @@ echo "▸ ci_post_clone: preparing the Expo native iOS project"
 
 # 1. Node — not preinstalled on the Xcode Cloud image. Pin to Node 20 LTS and
 #    resolve its bin via brew (the Homebrew prefix differs by runner).
+#    Homebrew refuses to install a version past its end of life (node@20 since
+#    Oct 2026). node@22 gets the same refusal on 30 Oct 2027: move up before then.
 export HOMEBREW_NO_AUTO_UPDATE=1
-brew install node@20
-export PATH="$(brew --prefix node@20)/bin:$PATH"
+brew install node@22
+export PATH="$(brew --prefix node@22)/bin:$PATH"
 echo "▸ node $(node -v), npm $(npm -v)"
 
 # 2. Install JS deps from the Expo app root (this repo is a monorepo:
@@ -48,6 +50,15 @@ echo "▸ node $(node -v), npm $(npm -v)"
 cd "$CI_PRIMARY_REPOSITORY_PATH/chingiring-app"
 npm ci --ignore-scripts
 npx patch-package
+
+# The app reads EXPO_PUBLIC_* when Xcode bundles the JavaScript, and `.env` is
+# not committed, so write one with the values the store builds use from eas.json.
+# They ship inside the app, so they are not secrets. An existing .env is kept.
+[ -f .env ] || node -e '
+const env = require("./eas.json").build.production.env;
+if (!env.EXPO_PUBLIC_API_URL) throw new Error("eas.json: production has no EXPO_PUBLIC_API_URL");
+for (const [k, v] of Object.entries(env)) if (k.startsWith("EXPO_PUBLIC_")) console.log(`${k}=${v}`);
+' > .env
 
 # 3. Generate ios/ (and run ./plugins/withIosBuildFixes — the HaishinKit / Swift
 #    build fix). --clean forces a fresh, complete project: on a clean Xcode Cloud
