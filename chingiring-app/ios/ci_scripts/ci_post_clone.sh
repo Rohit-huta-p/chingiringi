@@ -84,9 +84,20 @@ fi
 cd ios
 pod install
 
-# 5. The Xcode "Bundle React Native code and images" phase runs later, inside
-#    xcodebuild, where the env set above no longer applies. Persist a normalized
-#    CI value so Metro / `expo export:embed` doesn't choke on the uppercase one.
+# 5. Two phases inside xcodebuild run Metro, after this script has ended. Both
+#    source .xcode.env.local:
+#      a) expo-updates' "Generate updates resources" (Pods target, runs first).
+#         It bundles the whole app without loading .env, and caches the result.
+#      b) "Bundle React Native code and images". It does load .env, but with CI
+#         set it reuses that cache instead of resetting it.
+#    So the EXPO_PUBLIC_* settings must be real environment variables here, or the
+#    app ships with them blank: no server address, so every request goes to
+#    localhost. A local build does not show this (it resets the cache).
+sed -n "s/^\(EXPO_PUBLIC_[A-Z0-9_]*\)=\(.*\)$/export \1='\2'/p" ../.env >> .xcode.env.local
+grep -q "^export EXPO_PUBLIC_API_URL='http" .xcode.env.local \
+  || { echo "▸ ci_post_clone: EXPO_PUBLIC_API_URL is missing from .env" >&2; exit 1; }
+#    Also persist a normalized CI value so Metro / `expo export:embed` doesn't
+#    choke on Xcode Cloud's uppercase one.
 echo "export CI=1" >> .xcode.env.local
 
 echo "▸ ci_post_clone: Chingiringi.xcworkspace is ready"
