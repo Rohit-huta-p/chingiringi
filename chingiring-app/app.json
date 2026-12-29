@@ -81,7 +81,8 @@
         }
       ],
       "@react-native-google-signin/google-signin",
-      "./plugins/withIosBuildFixes"
+      "./plugins/withIosBuildFixes",
+      "./plugins/withSceneLifecycle"
     ],
     "extra": {
       "eas": {
