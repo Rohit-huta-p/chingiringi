@@ -1,3 +1,21 @@
+diff --git a/node_modules/@api.video/react-native-livestream/android/build.gradle b/node_modules/@api.video/react-native-livestream/android/build.gradle
+index 913a138..4fa75e0 100644
+--- a/node_modules/@api.video/react-native-livestream/android/build.gradle
++++ b/node_modules/@api.video/react-native-livestream/android/build.gradle
+@@ -120,7 +120,12 @@ dependencies {
+   //noinspection GradleDynamicVersion
+   implementation "com.facebook.react:react-native:+"
+ 
+-  implementation("video.api:rtmpdroid:1.2.1-packed")
++  // Chingiringi: 16 KB-aligned rtmpdroid, rebuilt from its v1.2.1 source on NDK 27
++  // and published to the local Maven repo at <app>/android-libs/maven (registered
++  // for all projects by the withRtmpdroidMavenRepo config plugin). The distinct
++  // "-16kb" version stops Gradle ever resolving the 4 KB-aligned original from
++  // Maven Central, which fails Google Play's 16 KB page-size requirement.
++  implementation("video.api:rtmpdroid:1.2.1-packed-16kb")
+   implementation("video.api:android-live-stream:1.4.3") {
+     exclude group: 'video.api', module: 'rtmpdroid'
+     // exclude the transitive dependency to use packed version to avoid conflict with libssl.so and libcrypto.so
 diff --git a/node_modules/@api.video/react-native-livestream/android/src/main/java/video/api/reactnative/livestream/events/OnConnectionFailedEvent.kt b/node_modules/@api.video/react-native-livestream/android/src/main/java/video/api/reactnative/livestream/events/OnConnectionFailedEvent.kt
 index 192fc62..43eb574 100644
 --- a/node_modules/@api.video/react-native-livestream/android/src/main/java/video/api/reactnative/livestream/events/OnConnectionFailedEvent.kt
