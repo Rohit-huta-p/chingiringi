@@ -82,6 +82,7 @@
       ],
       "@react-native-google-signin/google-signin",
       "./plugins/withIosBuildFixes",
+      "./plugins/withRtmpdroidMavenRepo",
       "./plugins/withSceneLifecycle"
     ],
     "extra": {
